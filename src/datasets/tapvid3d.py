@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image
 
 
-def load_tapvid3d(path, subset_file=None):
+def load_tapvid3d(path, subset_file=None, official_queries=False):
     """Load 3D sequences with frame-first camera coordinates
     and query-first pixel queries (t, x, y).
     """
@@ -26,19 +26,23 @@ def load_tapvid3d(path, subset_file=None):
             visible = data["visibility"].astype(bool)
             intrinsics = data["fx_fy_cx_cy"]
 
-        valid = visible.any(axis=0)
-        tracks = tracks[:, valid]
-        visible = visible[:, valid]
+            if official_queries:
+                queries = data["queries_xyt"][:, [2, 0, 1]]
 
-        first = visible.argmax(axis=0)
-        xyz = tracks[first, np.arange(len(first))]
+        if not official_queries:
+            valid = visible.any(axis=0)
+            tracks = tracks[:, valid]
+            visible = visible[:, valid]
 
-        uv = (
-            xyz[:, :2] / xyz[:, 2:3]
-            * intrinsics[:2] + intrinsics[2:]
-        )
+            first = visible.argmax(axis=0)
+            xyz = tracks[first, np.arange(len(first))]
 
-        queries = np.column_stack((first, uv))
+            uv = (
+                xyz[:, :2] / xyz[:, 2:3]
+                * intrinsics[:2] + intrinsics[2:]
+            )
+
+            queries = np.column_stack((first, uv))
 
         yield {
             "name": file.stem,
