@@ -2,7 +2,7 @@ import numpy as np
 from tempfile import TemporaryDirectory
 
 from src.models.depth.cache import estimate_cached
-from scripts.evaluate import evaluate_depth_tracks
+from src.tracking.gt_depth_lifting import GT2DDepthLifting
 from src.evaluation.metrics import evaluate_3d
 
 
@@ -42,9 +42,9 @@ with TemporaryDirectory() as cache:
     assert model.calls == 1
     print("Cache test passed.")
 
-    tracks, visible = evaluate_depth_tracks(
-        sample, model.name, cache
-    )
+    tracks, visible = GT2DDepthLifting(
+        model.name, cache_dir=cache
+    ).track_sample(sample)
 
     scores = evaluate_3d(sample, tracks, visible)
 

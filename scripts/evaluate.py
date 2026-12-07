@@ -1,107 +1,118 @@
 import argparse
-import numpy as np
 import pandas as pd
-
 from pathlib import Path
-from src.tracking.cotracker import CoTracker3
 from src.datasets.tapvid import load_tapvid
 from src.datasets.tapvid3d import load_tapvid3d
-from src.tracking.base import StaticTracker2D, StaticTracker3D
-from src.tracking.lifting import lift_tracks
 from src.evaluation.metrics import evaluate_2d, evaluate_3d
 
 
-DEPTH_TRACKERS = {
-    "vggt_gt2d": "vggt",
-    "depth_anything_gt2d": "depth_anything"
+def _static_2d():
+    from src.tracking.base import StaticTracker2D
+    return StaticTracker2D()
+
+
+def _static_3d():
+    from src.tracking.base import StaticTracker3D
+    return StaticTracker3D()
+
+
+def _cotracker3():
+    from src.tracking.cotracker import CoTracker3
+    return CoTracker3()
+
+
+def _lk():
+    from src.models.baselines.lk import LKTracker
+    return LKTracker()
+
+
+def _dino_sim():
+    from src.models.baselines.dino_similarity import DinoSimilarityTracker
+    return DinoSimilarityTracker()
+
+
+def _dino_proto():
+    from src.models.baselines.dino_prototype import DinoPrototypeTracker
+    return DinoPrototypeTracker()
+
+
+def _lk_dino():
+    from src.models.baselines.lk_dino import LKDinoTracker
+    return LKDinoTracker()
+
+
+def _dino_cv():
+    from src.models.baselines.dino_cv import DinoConstantVelocityTracker
+    return DinoConstantVelocityTracker()
+
+
+def _vggt_gt2d():
+    from src.tracking.gt_depth_lifting import GT2DDepthLifting
+    return GT2DDepthLifting("vggt")
+
+
+def _depth_anything_gt2d():
+    from src.tracking.gt_depth_lifting import GT2DDepthLifting
+    return GT2DDepthLifting("depth_anything")
+
+
+# Tracker registry: name -> factory. Imports are lazy so that a tracker's
+# dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
+# To add a tracker, add one line here. A tracker that needs the whole
+# sample (e.g. an oracle that reads the GT) sets `needs_sample = True`
+# and implements `track_sample(sample)`.
+TRACKERS = {
+    "2d": {
+        "static": _static_2d,
+        "cotracker3": _cotracker3,
+        "lk": _lk,
+        "dino_sim": _dino_sim,
+        "dino_proto": _dino_proto,
+        "lk_dino": _lk_dino,
+        "dino_cv": _dino_cv,
+    },
+    "3d": {
+        "static": _static_3d,
+        # Depth upper bounds (GT 2D tracks + cached estimated depth)
+        "vggt_gt2d": _vggt_gt2d,
+        "depth_anything_gt2d": _depth_anything_gt2d,
+    },
 }
-
-
-def evaluate_depth_tracks(sample, model, cache_dir):
-    path = Path(cache_dir) / model / f"{sample['name']}.npz"
-
-    if not path.exists():
-        raise FileNotFoundError(f"Missing depth cache: {path}")
-
-    with np.load(path) as data:
-        depth = data["depth"]
-
-    gt = sample["gt_tracks"]
-    visible = sample["gt_visible"]
-    k = sample["intrinsics"]
-
-    with np.errstate(divide="ignore", invalid="ignore"):
-        uv = gt[..., :2] / gt[..., 2:3]
-        uv = uv * k[:2] + k[2:]
-
-    intrinsics = np.tile(k, (len(gt), 1))
-
-    tracks = lift_tracks(
-        uv, visible, depth, intrinsics
-    )
-
-    valid = np.isfinite(tracks).all(axis=-1)
-    pred_visible = visible & valid & (tracks[..., 2] > 0)
-
-    tracks = np.where(np.isfinite(tracks), tracks, 0)
-
-    return tracks, pred_visible
 
 
 def main():
     parser = argparse.ArgumentParser()
-
-    parser.add_argument(
-        "--task", choices=["2d", "3d"], required=True
-    )
+    parser.add_argument("--task", choices=["2d", "3d"], required=True)
     parser.add_argument("--data", required=True)
     parser.add_argument("--subset", default=None)
-    parser.add_argument("--cache-dir", default="cache/depth")
-
-    parser.add_argument(
-        "--tracker",
-        choices=[
-            "static", "gt", "cotracker3",
-            "vggt_gt2d", "depth_anything_gt2d"
-        ],
-        default="static"
-    )
-
+    all_names = sorted({"gt"} | {n for task in TRACKERS.values() for n in task})
+    parser.add_argument("--tracker", choices=all_names, default="static")
     args = parser.parse_args()
 
-    if args.task == "3d" and args.tracker == "cotracker3":
-        parser.error("CoTracker3 only supports 2D tracking")
+    if args.tracker != "gt" and args.tracker not in TRACKERS[args.task]:
+        parser.error(f"Tracker '{args.tracker}' is not available for the {args.task} task")
 
-    if args.task == "2d" and args.tracker in DEPTH_TRACKERS:
-        parser.error("Depth lifting requires task 3d")
-
+    # Select dataset and tracker
     if args.task == "2d":
         samples = load_tapvid(args.data, args.subset)
-        tracker = (
-            CoTracker3() if args.tracker == "cotracker3"
-            else StaticTracker2D()
-        )
         evaluate = evaluate_2d
-
     else:
         samples = load_tapvid3d(args.data, args.subset)
-        tracker = StaticTracker3D()
         evaluate = evaluate_3d
+
+    tracker = None if args.tracker == "gt" else TRACKERS[args.task][args.tracker]()
 
     results = []
 
+    # Evaluate each sequence
     for sample in samples:
 
-        if args.tracker == "gt":
+        if tracker is None:
             tracks = sample["gt_tracks"]
             visible = sample["gt_visible"]
 
-        elif args.tracker in DEPTH_TRACKERS:
-            tracks, visible = evaluate_depth_tracks(
-                sample,
-                DEPTH_TRACKERS[args.tracker],
-                args.cache_dir
-            )
+        elif getattr(tracker, "needs_sample", False):
+            tracks, visible = tracker.track_sample(sample)
 
         elif args.task == "2d":
             tracks, visible = tracker.track(
@@ -121,14 +132,18 @@ def main():
     if not results:
         raise ValueError("No sequences found")
 
+    # Calculate mean scores
     df = pd.DataFrame(results)
     mean = df.mean(numeric_only=True)
     df.loc[len(df)] = {"name": "mean", **mean.to_dict()}
 
+    # Save results: results/<task>/<tracker>[_<subset>].csv, so runs on
+    # different subsets do not overwrite each other
     output = Path("results") / args.task
     output.mkdir(parents=True, exist_ok=True)
 
-    df.to_csv(output / f"{args.tracker}.csv", index=False)
+    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
+    df.to_csv(output / f"{stem}.csv", index=False)
     print(mean)
 
 
