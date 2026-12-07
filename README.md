@@ -199,7 +199,8 @@ Use `--subset` with a subset text file to evaluate selected sequences. With `--s
 
 ### Evaluation Protocol
 
-- Query-first protocol for both benchmarks.
+- TAP-Vid DAVIS: query-first protocol (first visible frame of each GT track).
+- TAPVid-3D: the official queries stored in each file (`queries_xyt`). Files without them fall back to query-first, with a printed warning.
 - 2D coordinates rescaled to 256 × 256 for evaluation.
 - 3D trajectories expressed in per-frame camera coordinates.
 - Official median scaling for 3D evaluation.
@@ -225,7 +226,7 @@ CoTracker3 DAVIS results:
 
 ADT and PStudio tests used local WorldTrack release samples whose official benchmark split membership has not been verified. DriveTrack was tested using one official minival sequence.
 
-The 3D static baseline assumes unit depth. The query-first protocol may differ from the original stored TAPVid-3D queries.
+The 3D static baseline assumes unit depth.
 
 The dependency versions were tested in the existing environment but have not yet been validated through a fresh installation.
 ---
