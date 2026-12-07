@@ -4,9 +4,22 @@ from pathlib import Path
 from PIL import Image
 
 
-def load_tapvid3d(path, subset_file=None, official_queries=False):
-    """Load 3D sequences with frame-first camera coordinates
-    and query-first pixel queries (t, x, y).
+def load_tapvid3d(path, subset_file=None):
+    """Load TAPVid-3D sequences.
+
+    Tracks are frame-first, in the camera frame of each frame: (T, N, 3).
+    Queries are (t, x, y) in pixels of the original resolution.
+
+    Query protocol (team decision): the official benchmark queries
+    stored in the file (`queries_xyt`, in (x, y, t) order) are used, so
+    every row of the 3D tables is scored on the same queries as the
+    TAPVid-3D paper. All tracks are kept, in the order of the file.
+
+    Files without `queries_xyt` (e.g. some WorldTrack samples) fall back
+    to the query-first protocol: tracks that are never visible are
+    dropped, and each remaining track is queried at its first visible
+    frame, at the projection of its GT 3D position. The fallback is
+    reported with a printed warning.
     """
 
     files = sorted(Path(path).rglob("*.npz"))
@@ -26,10 +39,17 @@ def load_tapvid3d(path, subset_file=None, official_queries=False):
             visible = data["visibility"].astype(bool)
             intrinsics = data["fx_fy_cx_cy"]
 
-            if official_queries:
-                queries = data["queries_xyt"][:, [2, 0, 1]]
+            official = (
+                data["queries_xyt"] if "queries_xyt" in data else None
+            )
 
-        if not official_queries:
+        if official is not None:
+            # (x, y, t) -> (t, x, y)
+            queries = official[:, [2, 0, 1]].astype(np.float64)
+
+        else:
+            print(f"{file.stem}: no queries_xyt, using query-first queries")
+
             valid = visible.any(axis=0)
             tracks = tracks[:, valid]
             visible = visible[:, valid]
