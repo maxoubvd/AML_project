@@ -5,8 +5,21 @@ from PIL import Image
 
 
 def load_tapvid3d(path, subset_file=None):
-    """Load 3D sequences with frame-first camera coordinates
-    and query-first pixel queries (t, x, y).
+    """Load TAPVid-3D sequences.
+
+    Tracks are frame-first, in the camera frame of each frame: (T, N, 3).
+    Queries are (t, x, y) in pixels of the original resolution.
+
+    Query protocol (team decision): the official benchmark queries
+    stored in the file (`queries_xyt`, in (x, y, t) order) are used, so
+    every row of the 3D tables is scored on the same queries as the
+    TAPVid-3D paper. All tracks are kept, in the order of the file.
+
+    Files without `queries_xyt` (e.g. some WorldTrack samples) fall back
+    to the query-first protocol: tracks that are never visible are
+    dropped, and each remaining track is queried at its first visible
+    frame, at the projection of its GT 3D position. The fallback is
+    reported with a printed warning.
     """
 
     files = sorted(Path(path).rglob("*.npz"))
@@ -26,19 +39,30 @@ def load_tapvid3d(path, subset_file=None):
             visible = data["visibility"].astype(bool)
             intrinsics = data["fx_fy_cx_cy"]
 
-        valid = visible.any(axis=0)
-        tracks = tracks[:, valid]
-        visible = visible[:, valid]
+            official = (
+                data["queries_xyt"] if "queries_xyt" in data else None
+            )
 
-        first = visible.argmax(axis=0)
-        xyz = tracks[first, np.arange(len(first))]
+        if official is not None:
+            # (x, y, t) -> (t, x, y)
+            queries = official[:, [2, 0, 1]].astype(np.float64)
 
-        uv = (
-            xyz[:, :2] / xyz[:, 2:3]
-            * intrinsics[:2] + intrinsics[2:]
-        )
+        else:
+            print(f"{file.stem}: no queries_xyt, using query-first queries")
 
-        queries = np.column_stack((first, uv))
+            valid = visible.any(axis=0)
+            tracks = tracks[:, valid]
+            visible = visible[:, valid]
+
+            first = visible.argmax(axis=0)
+            xyz = tracks[first, np.arange(len(first))]
+
+            uv = (
+                xyz[:, :2] / xyz[:, 2:3]
+                * intrinsics[:2] + intrinsics[2:]
+            )
+
+            queries = np.column_stack((first, uv))
 
         yield {
             "name": file.stem,
