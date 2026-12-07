@@ -2,6 +2,8 @@ import numpy as np
 import sys
 import subprocess
 import tempfile
+import json
+import os
 
 from pathlib import Path
 from src.tracking.base import Tracker3D
@@ -59,6 +61,10 @@ class D4RT(Tracker3D):
 import sys
 import numpy as np
 import torch
+import json
+import os
+import time
+import infer_track_3d as tracking_impl
 
 from src.core import load_yaml_config, load_checkpoint
 from src.model import build_model
@@ -79,6 +85,9 @@ with np.load(input_path) as data:
 cfg = load_yaml_config(config_path)
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
+single_clip_control = os.environ.get("D4RT_SHORT_CLIP_CONTROL") == "1"
+if single_clip_control and device != "cuda":
+    raise RuntimeError("Short-clip control requires CUDA; refusing CPU fallback")
 
 model = build_model(cfg["model"]).eval()
 
@@ -92,6 +101,8 @@ load_result = model.load_state_dict(state_dict, strict=False)
 
 print("Missing keys:", len(load_result.missing_keys))
 print("Unexpected keys:", len(load_result.unexpected_keys))
+if single_clip_control and (load_result.missing_keys or load_result.unexpected_keys):
+    raise RuntimeError("Unexpected checkpoint key mismatch in short-clip control")
 
 model = model.to(device).eval()
 
@@ -104,6 +115,29 @@ video_resized = _resize_video(
     image_hw=(int(image_size[0]), int(image_size[1])),
 )
 
+diagnostics = {"device": device, "single_clip_control": single_clip_control}
+if single_clip_control:
+    clip_frames = int(model.query_embedder.max_frames)
+    if clip_frames != 32 or not 3 <= len(video_resized) <= clip_frames:
+        raise RuntimeError("Short-clip control input exceeds the 32-frame model clip")
+    calls = {"full_clip": 0, "anchor_clip": 0}
+    original_full_clip = tracking_impl._run_full_clip_queries
+
+    def observed_full_clip(**kwargs):
+        calls["full_clip"] += 1
+        print("Observed _run_full_clip_queries: T=" + str(len(video_resized)), flush=True)
+        return original_full_clip(**kwargs)
+
+    def reject_anchor_clip(*args, **kwargs):
+        calls["anchor_clip"] += 1
+        raise RuntimeError("Unexpected temporal anchor assembly in short-clip control")
+
+    tracking_impl._run_full_clip_queries = observed_full_clip
+    tracking_impl._make_anchor_clip_indices = reject_anchor_clip
+    diagnostics.update(frames=len(video_resized), clip_frames=clip_frames,
+                       queries=len(query_uv), query_chunk_size=512)
+
+inference_started = time.perf_counter()
 pred = _infer_tracks(
     model=model,
     video_model_rgb=video_resized,
@@ -114,6 +148,13 @@ pred = _infer_tracks(
     umeyama_slide_window=False,
     umeyama_slide_window_dense=False,
 )
+if single_clip_control:
+    torch.cuda.synchronize()
+    if calls != {"full_clip": 1, "anchor_clip": 0}:
+        raise RuntimeError("Unexpected inference path counts: " + str(calls))
+    diagnostics.update(observed_path="_run_full_clip_queries", **calls)
+diagnostics["inference_seconds"] = time.perf_counter() - inference_started
+print("D4RT execution: " + json.dumps(diagnostics), flush=True)
 
 tracks = pred["tracks_xyz_local"].transpose(1, 0, 2)
 visible = pred["tracks_visibility"].T
@@ -122,9 +163,14 @@ np.savez_compressed(
     output_path,
     tracks=tracks,
     visible=visible,
+    execution_json=json.dumps(diagnostics),
 )
 """
 
+            worker_env = os.environ.copy()
+            if getattr(self, "require_single_clip", False):
+                worker_env["D4RT_SHORT_CLIP_CONTROL"] = "1"
+            worker_env["PYTHONUNBUFFERED"] = "1"
             subprocess.run(
                 [
                     sys.executable,
@@ -137,10 +183,12 @@ np.savez_compressed(
                 ],
                 cwd=str(self.model_root),
                 check=True,
+                env=worker_env,
             )
 
             with np.load(output_path) as result:
                 tracks = result["tracks"]
                 visible = result["visible"].astype(bool)
+                self.last_run_diagnostics = json.loads(str(result["execution_json"]))
 
         return tracks, visible

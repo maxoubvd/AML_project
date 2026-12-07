@@ -4,20 +4,45 @@
 
 **Architectural fact from the D4RT paper:** D4RT decodes each query independently from a shared video representation; the query decoder does not apply self-attention between queries. This is a design property, not evidence that predictions must be temporally inconsistent.
 
-**Our hypothesis:** without explicit coupling between predictions at adjacent times, D4RT may produce excess temporal jitter or drift in a 3D point trajectory. This is our inference, not a limitation claimed by the authors. The experiment below tests whether Open-D4RT's predicted trajectories are less temporally smooth than the ground truth; it cannot establish that query independence caused any observed difference.
+**Our hypothesis:** without explicit coupling between predictions at adjacent times, D4RT may produce excess temporal jitter or drift in a 3D point trajectory. This is our inference, not a limitation claimed by the authors. The experiments below test whether Open-D4RT's predicted trajectories are less temporally smooth than the ground truth; they cannot establish that query independence caused any observed difference.
 
 ## Experimental setup and protocol
 
 - Model: Open-D4RT, using the released 32-frame checkpoint.
 - Benchmark: four selected TAPVid-3D sequences: three DriveTrack clips and PStudio `basketball_22`.
-- Queries: original benchmark queries.
-- Official metrics: 3D-AJ, APD_3D, and OA, evaluated with the TAPVid-3D metric and its global median scaling protocol.
-- Temporal diagnostic: second-difference magnitude in world coordinates, after one global norm-based scale alignment per sequence. This is a separate jitter analysis, not an official TAPVid-3D metric.
+- Queries: original benchmark queries. All 256 official queries were retained for each DriveTrack sequence; all 87 were retained for PStudio.
+- Official metrics: 3D-AJ, APD_3D, and OA, evaluated with the shared TAPVid-3D evaluator and its global median scaling protocol.
+- Temporal diagnostic: second-difference magnitude of 3D position after a single global norm-based scale alignment per sequence. For DriveTrack, trajectories are transformed to world coordinates using each sequence's camera extrinsics. PStudio is analyzed in camera coordinates (see below). This is a separate jitter analysis, not an official TAPVid-3D metric.
 - No ADT run is included or claimed.
 
-The table below transcribes `results/3d/d4rt_step1_official.csv`; the mean is the unweighted mean of the four sequence scores.
+**Retrospective eligibility criterion (not the original selection rule):** for the short-clip DriveTrack analysis, a sequence is eligible if it has 3–32 frames and valid matching official annotations and predictions. All three locally available DriveTrack sequences meet the frame-count criterion (24, 24, and 25 frames). `basketball_22` is a supplementary fixed-camera example, not a DriveTrack short-clip selection. The criterion was stated retrospectively; it does not imply that the original sequence selection followed this rule or make the subset representative.
 
-## Official TAPVid-3D metrics
+### Input and query validation
+
+The three DriveTrack clips are 1920 × 1280 (native aspect ratio 1.5); `basketball_22` is 640 × 360 (16:9). The tracker normalizes pixel query coordinates as `x/(W-1), y/(H-1)`, clips normalized coordinates to `[0, 1]`, and passes the original `W/H` as the native aspect ratio. Source dimensions and cached metadata were checked against the official samples.
+
+Exactly three official query locations lie outside their image bounds and are therefore clipped at inference; none was dropped:
+
+| Sequence | Zero-based query index | Source pixel `(x, y)` | Clipped edge |
+|---|---:|---:|---|
+| DriveTrack `...9142545919543484617...5AKc-TYQochsSWXpv376cA` | 185 | (59.366, 1279.931) | bottom |
+| PStudio `basketball_22` | 12 | (170.837, -6.146) | top |
+| PStudio `basketball_22` | 36 | (304.817, -2.933) | top |
+
+### GT sanity check
+
+The shared evaluator was run on GT tracks for all four sequences. Each returned 1.0 (100%) for every metric, as expected for this self-consistency check.
+
+| Sequence | 3D-AJ | APD_3D | OA |
+|---|---:|---:|---:|
+| DriveTrack `...454855130179746819...Tp7NNR8Q4eUSddOseCBzfw` | 100% | 100% | 100% |
+| DriveTrack `...4967385055468388261...YuocLEg` | 100% | 100% | 100% |
+| DriveTrack `...9142545919543484617...5AKc-TYQochsSWXpv376cA` | 100% | 100% | 100% |
+| PStudio `basketball_22` | 100% | 100% | 100% |
+
+### Regenerated official metrics
+
+Metrics were regenerated from cached predictions using the updated shared evaluator with official queries and median scaling; inference was not run. Cached source metadata matched exactly for all four sequences. The regenerated values match the previous CSV exactly (zero delta for all metrics). The canonical deliverable is [`results/3d/d4rt_step1_official.csv`](./3d/d4rt_step1_official.csv); values below are the unweighted four-sequence mean.
 
 | Dataset / sequence | 3D-AJ | APD_3D | OA |
 |---|---:|---:|---:|
@@ -42,7 +67,7 @@ These are separate dataset comparisons, but they are not strictly like-for-like:
 
 ## Temporal jitter versus ground truth
 
-For each valid point, jitter is the magnitude of the second temporal difference of its 3D position. The diagnostic uses world-coordinate trajectories, obtained with each sequence's camera extrinsics, and a single global norm-based scale alignment per sequence. The table reports the mean point-level jitter for each category. `Excess` is predicted minus ground-truth jitter; larger positive values mean the prediction is less smooth than the GT under this diagnostic.
+For each valid point, jitter is the magnitude of the second temporal difference of its 3D position. The DriveTrack diagnostic uses world-coordinate trajectories, obtained with each sequence's camera extrinsics, and a single global norm-based scale alignment per sequence. The table reports mean point-level jitter for each category. `Excess` is predicted minus ground-truth jitter; larger positive values mean the prediction is less smooth than the GT under this diagnostic.
 
 Points are classified from GT world-coordinate motion: a point is static when its maximum distance from its median trajectory position is at most 0.05 m; otherwise it is moving.
 
@@ -53,9 +78,23 @@ Points are classified from GT world-coordinate motion: a point is static when it
 | `...4967385055468388261...YuocLEg` | Static | 2 | 0.062273 | 0.002107 | 0.060165 |
 | `...9142545919543484617...5AKc-TYQochsSWXpv376cA` | Moving | 241 | 0.166922 | 0.002303 | 0.164619 |
 
-Across the three DriveTrack sequences, moving points have higher predicted than GT jitter. This is evidence of excess jitter in these Open-D4RT results on this subset. The static category contains only two points in one sequence, which is too few to support a reliable static-versus-moving comparison.
+Across the three DriveTrack sequences, moving points have higher predicted than GT jitter. The static category contains only two points in one sequence, too few to support a reliable static-versus-moving comparison.
 
-PStudio `basketball_22` is included in the official metric table but excluded from this world-coordinate jitter analysis: its source file has no `extrinsics_w2c`, so the available data cannot transform its per-frame camera-coordinate tracks into a shared world coordinate system.
+### Fresh short-clip control
+
+Fresh inference was completed on all three DriveTrack clips (24, 24, and 25 frames) with the 32-frame checkpoint and all 256 official queries. Instrumentation confirmed one `_run_full_clip_queries` call and zero temporal anchor-clip calls per sequence: these were actual single-clip runs, without temporal stitching. Fresh tracks, visibility, annotations, and point-level jitter tables exactly matched the cached results. The fresh runs therefore confirm the same positive moving-point excess jitter in all three clips under the unstitched path; they rule out temporal stitching as a necessary condition for the observed excess in these runs.
+
+| DriveTrack sequence | Fresh predicted jitter | GT jitter | Excess |
+|---|---:|---:|---:|
+| `...454855130179746819...Tp7NNR8Q4eUSddOseCBzfw` | 0.175167 | 0.010743 | 0.164425 |
+| `...4967385055468388261...YuocLEg` | 0.153298 | 0.003007 | 0.150291 |
+| `...9142545919543484617...5AKc-TYQochsSWXpv376cA` | 0.166922 | 0.002303 | 0.164619 |
+
+### PStudio camera-coordinate result
+
+PStudio source data intentionally has no per-frame extrinsics. The TAPVid-3D format documentation states that Panoptic Studio cameras are static, and the sample-generation path identifies `basketball_22` as camera 22 across the sequence. This supports comparing the archived coordinates in that camera frame without inventing identity extrinsics. The evidence is a dataset convention, not an independent numerical test of camera pose stability; the archive has no per-frame pose or stability flag.
+
+Using the original global median norm scale alignment and second-difference calculation in camera coordinates, `basketball_22` has predicted jitter 0.046636, GT jitter 0.006761, and excess 0.039876 across 87 points (jitter ratio 6.90). This is consistent with the DriveTrack finding, but is a camera-coordinate diagnostic and not part of the official metric.
 
 ## Q2: Qualitative examples
 
@@ -67,9 +106,11 @@ The figures are world-coordinate trajectories; the listed 3D-AJ, APD_3D, and OA 
 
 ## Limitations and conclusion
 
-- The official-metric result covers only four selected sequences, not the full TAPVid-3D benchmark. ADT was not run and no ADT result is claimed.
-- The jitter comparison covers only three DriveTrack clips because PStudio lacks the extrinsics needed for the world-coordinate analysis.
+- Official metrics cover only four selected sequences, not the full TAPVid-3D benchmark. ADT was not run and no ADT result is claimed.
+- The eligibility rule is retrospective, and the subset is small and not representative.
 - Only two points are classified as static, so the static-versus-moving difference is inconclusive.
+- The cause of the low spatial scores—especially the zero 3D-AJ and APD_3D on one DriveTrack sequence—remains unresolved. Higher OA does not explain the spatial failure.
 - The qualitative points were selected for high excess jitter and should not be read as average model performance.
 - The results are from Open-D4RT. The comparison with paper Table 4 is not like-for-like and does not establish a general limitation of D4RT.
-- The observed jitter is consistent with the hypothesis of temporal inconsistency, but this experiment does not show that independent query decoding caused it.
+- The fresh short-clip runs show excess jitter without temporal stitching, but do not establish independent query decoding as its cause. Other model, representation, calibration, or inference factors have not been isolated.
+- PStudio's fixed-camera convention supports temporal camera-coordinate comparison, but numerical pose stability could not be verified from this archive.
