@@ -56,6 +56,11 @@ def _depth_anything_gt2d():
     return GT2DDepthLifting("depth_anything")
 
 
+def _vggt_3d():
+    from src.tracking.vggt_3d import VGGT3DTracker
+    return VGGT3DTracker()
+
+
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
 # dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
 # To add a tracker, add one line here. A tracker that needs the whole
@@ -76,6 +81,7 @@ TRACKERS = {
         # Depth upper bounds (GT 2D tracks + cached estimated depth)
         "vggt_gt2d": _vggt_gt2d,
         "depth_anything_gt2d": _depth_anything_gt2d,
+        "vggt_3d": _vggt_3d,
     },
 }
 

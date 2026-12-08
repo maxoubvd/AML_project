@@ -24,24 +24,41 @@ All six real trajectory tests achieved:
 
 This confirms the mathematical correctness of the lifting operation for the tested points.
 
-## 3. Depth Upper-Bound Evaluation
+## 3. Official Query Validation and Cache Reuse
 
-Ground-truth 2D tracks, visibility, and camera intrinsics were combined with estimated depth to isolate the contribution of depth estimation errors.
+The Q7 evaluation uses the canonical official Apartment sample and canonical PStudio Juggle sample:
 
-| Sequence | Depth estimator | 3D-AJ | APD-3D | OA |
+| Sequence | Frames | Image size | Official queries |
+|---|---:|---:|---:|
+| Apartment | 300 | 512 × 512 | 830 |
+| Juggle | 150 | 640 × 360 | 461 |
+
+For Apartment, the generated sample's query coordinates, timestamps, order, tracks, and visibility match the official annotation across all 830 queries. The official TAPVid-3D loader converts `queries_xyt` from `(x, y, t)` to `(t, x, y)` without changing row order. The official annotation's `extrinsics_w2c` is retained in the separate [annotation NPZ](../cache/official_tapvid3d/adt/Apartment_release_clean_seq148_7.npz); the generated sample does not include that field, and it is not needed by this GT-2D upper-bound evaluator.
+
+The canonical [Juggle sample](../../AML_project/data/tapvid3d/pstudio/pstudio/juggle_5.npz) contains 461 queries; the 462-query WorldTrack variant was not used. Its 150 decoded frames match the WorldTrack frames pixel-for-pixel. Likewise, all 300 decoded frames in the [generated Apartment sample](../cache/official_tapvid3d/generated_adt_single/Apartment_release_clean_seq148_7.npz) match the [WorldTrack Apartment sample](../../AML_project/Open-d4rt/data/worldtrack_release/adt_mini/Apartment_release_clean_seq148_7.npz) pixel-for-pixel.
+
+Both estimators' existing depth, intrinsics, and camera-pose caches align with these frame sequences: Apartment has 300 entries and Juggle has 150. Since the decoded canonical frames are identical to the frames used by the WorldTrack-based cache pipeline, these caches were reused without repeating depth estimation.
+
+## 4. Canonical GT-2D Depth Upper-Bound Evaluation
+
+The registered `vggt_gt2d` and `depth_anything_gt2d` trackers combine ground-truth 2D projections, visibility, and intrinsics with each estimator's cached depth. The shared `scripts/evaluate.py` evaluator uses the official TAPVid-3D 3D metrics with median scaling. These results isolate depth-lifting error; they are not end-to-end tracking results.
+
+| Sequence | Depth estimator | 3D-AJ | APD_3D | OA |
 |---|---|---:|---:|---:|
-| Apartment | VGGT | 0.1540 | 0.2516 | 0.9999 |
-| Juggle | VGGT | 0.1849 | 0.2856 | 0.9989 |
-| Mean | VGGT | 0.1694 | 0.2686 | 0.9994 |
-| Apartment | Depth Anything 3 | 0.1216 | 0.1991 | 0.9999 |
-| Juggle | Depth Anything 3 | 0.0507 | 0.0932 | 0.9989 |
-| Mean | Depth Anything 3 | 0.0861 | 0.1462 | 0.9994 |
+| Apartment | VGGT | 0.1539871089543935 | 0.2516267020923281 | 0.9999036144578314 |
+| Juggle | VGGT | 0.1848586664634879 | 0.2855747947441955 | 0.9989154013015183 |
+| Mean | VGGT | 0.1694228877089407 | 0.2686007484182618 | 0.9994095078796749 |
+| Apartment | Depth Anything 3 | 0.1215748307562456 | 0.1991179010295583 | 0.9999036144578314 |
+| Juggle | Depth Anything 3 | 0.0507243284210585 | 0.0932638420118993 | 0.9989154013015183 |
+| Mean | Depth Anything 3 | 0.08614957958865205 | 0.1461908715207288 | 0.9994095078796749 |
 
-VGGT achieved higher 3D-AJ and APD-3D scores on both sequences. The high OA scores mainly reflect the use of ground-truth visibility rather than independent occlusion prediction.
+The canonical two-sequence CSVs are [`vggt_gt2d_q7_canonical.csv`](./3d/vggt_gt2d_q7_canonical.csv) and [`depth_anything_gt2d_q7_canonical.csv`](./3d/depth_anything_gt2d_q7_canonical.csv). The Juggle rows reuse the completed canonical 461-query evaluations; Apartment was evaluated with its official 830 queries. VGGT achieved higher 3D-AJ and APD_3D scores on both sequences. The high OA scores mainly reflect reuse of ground-truth visibility rather than independent occlusion prediction.
 
-## 4. Temporal Scale Consistency
+## 5. Temporal Scale Consistency
 
 Temporal scale consistency was evaluated using the relative standard deviation of the per-frame median ground-truth-to-predicted depth ratios.
+
+The following existing diagnostic is retained; it was computed on the earlier `tapvid3d_test` inputs, including the 462-query WorldTrack Juggle sample, and was not recomputed as part of the canonical CSV update. It should therefore be read as a prior depth-scale diagnostic, not as a metric from the canonical two-sequence evaluation.
 
 | Sequence | VGGT | Depth Anything 3 |
 |---|---:|---:|
@@ -50,16 +67,26 @@ Temporal scale consistency was evaluated using the relative standard deviation o
 
 VGGT demonstrated lower temporal scale variation on both sequences. Since the evaluation applies a single global median scale per sequence, temporal scale variations cannot be fully corrected by global alignment.
 
-## 5. Caching
+## 6. Caching
 
 Both estimators successfully processed all 450 frames of the two selected sequences. Depth maps, intrinsics, and camera poses were cached for subsequent experiments.
 
-All four cached outputs contained finite, positive depth values, and the first camera pose was the identity matrix.
+All four cached outputs contain finite, positive depth values, and the first camera pose is the identity matrix. Their frame counts and resolutions match the canonical samples, and the frame-level pixel comparisons above verify reuse against the canonical RGB inputs.
 
-## 6. Conclusion – Answer to Q7
+## 7. End-to-End VGGT 3D Tracking
+
+The end-to-end tracker is implemented in [`src/tracking/vggt_3d.py`](../src/tracking/vggt_3d.py) and registered in [`scripts/evaluate.py`](../scripts/evaluate.py) as `vggt_3d`. It groups official queries by query time, anchors each path at its query frame, and tracks forward and backward through eight-frame windows with two-frame overlap. It then lifts the predicted 2D tracks using cached VGGT depth and intrinsics, transforms through the cached camera-to-world poses, and returns per-frame camera-coordinate tracks for the shared `evaluate_3d` metrics.
+
+A minimal end-to-end smoke test passed on canonical Juggle using three frames and six queries across two query times. It exercised query-anchored tracking, cached lifting and pose conversion, and `evaluate_3d`; it took about 28.68 seconds including model loading, with about 4.69 GiB peak allocated on the RTX 3050 6 GB GPU.
+
+A separate current-configuration window benchmark measured approximately 6.80 seconds per typical Apartment window and 3.41 seconds per typical Juggle window. Peak allocated/reserved GPU memory was 5,070/5,784 MiB for Apartment and 4,492/4,904 MiB for Juggle. Based on 14,147 Apartment and 3,725 Juggle query-anchored window calls, the full two-sequence run is estimated at approximately 30.2 hours on this GPU.
+
+**The full end-to-end evaluation is pending and has not been launched.** The smoke test and window benchmark do not constitute full-sequence inference; no depth estimation was repeated.
+
+## 8. Conclusion – Answer to Q7
 
 VGGT can be adapted to 3D tracking by combining 2D trajectories with its own estimated depth maps and camera parameters. Depth Anything 3 provides an alternative source of depth and camera parameters using the same lifting interface.
 
-In the depth-only upper-bound experiments, VGGT produced more accurate 3D reconstructions and lower temporal scale variation than Depth Anything 3.
+In the canonical depth-only upper-bound metrics, VGGT produced higher 3D-AJ and APD_3D scores than Depth Anything 3. VGGT also had lower temporal scale variation in the retained prior diagnostic; that diagnostic was not recomputed on the canonical queries.
 
-These results support using VGGT depth for subsequent 3D tracking experiments on the selected subset. However, the evaluation covers only two sequences and uses ground-truth intrinsics and visibility. End-to-end tracking performance and estimated camera pose accuracy require further evaluation.
+The canonical depth upper-bound evaluation covers two sequences and uses ground-truth 2D tracks, intrinsics, and visibility. The VGGT end-to-end tracker is implemented and has passed a minimal smoke test, but its full evaluation remains pending; the current runtime estimate is approximately 30.2 hours for both sequences. Estimated camera-pose and full tracking performance therefore remain to be assessed at full-sequence scale.
