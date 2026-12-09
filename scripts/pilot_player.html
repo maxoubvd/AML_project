@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><style>
+body{font:15px system-ui;margin:6px;color:#19212a;background:white} canvas{display:block;max-width:100%;max-height:430px;background:#222} label,button{margin:2px} input{vertical-align:middle} p{margin:5px 0} output{display:block;white-space:pre-wrap}
+</style>
+<div><button id="prev" aria-label="Previous frame">◀</button><button id="play">Play</button><button id="next" aria-label="Next frame">▶</button> <input type="range" id="slider" min="0" value="0" aria-label="Clip frame"> <b id="label"></b></div>
+<label>Original point ID <select id="point"><option value="all">All points</option></select></label>
+<canvas id="view"></canvas>
+<p><b style="color:#087a30">○ Ground truth</b> · <b style="color:#aa176d">× VGGT</b> · <b style="color:#006e97">□ CoTracker3</b></p>
+<p>Dashed model marker = predicted occluded. Hidden GT = occluded. No marker before a point’s query. The query frame is not scored.</p>
+<output id="detail" aria-live="off"></output>
+<script>
+const d=/*__PAYLOAD__*/;
+const el=id=>document.getElementById(id), canvas=el('view'), ctx=canvas.getContext('2d');
+canvas.height=d.hw[0]; canvas.width=d.hw[1]; const last=d.frames.length-1;
+el('slider').max=last; d.ids.forEach((id,j)=>el('point').add(new Option(String(id),String(j))));
+let frame=0,timer=null; const imgs=d.images.map(src=>{const im=new Image();im.src=src;return im;});
+function marker(x,y,k,visible){
+  ctx.beginPath(); if(k===0)ctx.arc(x,y,7,0,Math.PI*2);
+  if(k===1){ctx.moveTo(x-5,y-5);ctx.lineTo(x+5,y+5);ctx.moveTo(x+5,y-5);ctx.lineTo(x-5,y+5);}
+  if(k===2)ctx.rect(x-3,y-3,6,6);
+  ctx.setLineDash(visible?[]:[2,2]);ctx.lineWidth=4;ctx.strokeStyle='#101010';ctx.stroke();
+  ctx.lineWidth=2;ctx.strokeStyle=['#68ff70','#ff68c4','#52eaff'][k];ctx.stroke();ctx.setLineDash([]);
+}
+function render(){
+  const t=frame, only=el('point').value==='all'?-1:Number(el('point').value);
+  el('slider').value=t;el('label').textContent=`Clip ${t}/${last} · DAVIS frame ${d.frames[t]}`;
+  const im=imgs[t];ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!im.complete||!im.naturalWidth){el('detail').textContent='Loading frame…';im.onload=()=>{if(frame===t)render();};return;}
+  ctx.drawImage(im,0,0);let active=0;
+  d.ids.forEach((_,j)=>{if((only!==-1&&only!==j)||t<d.times[j])return;active++;
+    for(let k=0;k<3;k++){const v=d.vis[k][t][j];if(k===0&&!v)continue;marker(...d.xy[k][t][j],k,v);}
+  });
+  let msg=`${active} queried point(s) shown. Select one ID for positions and errors.`;
+  if(only!==-1){const j=only,q=d.times[j];msg=`Point ${d.ids[j]} · query at DAVIS frame ${d.frames[q]}`;
+    if(t<q)msg+=' · not yet queried';
+    else{if(t===q)msg+=' · query frame (unscored)';const gt=d.xy[0][t][j];
+      ['GT','VGGT','CoTracker3'].forEach((name,k)=>{const [x,y]=d.xy[k][t][j],v=d.vis[k][t][j];
+        msg+=`\n${name}: ${v?'visible':'occluded'}`;
+        if(k!==0||v)msg+=` · (${x.toFixed(1)}, ${y.toFixed(1)}) px`;
+        if(k!==0&&d.vis[0][t][j]&&t>q)msg+=` · distance to GT ${Math.hypot(x-gt[0],y-gt[1]).toFixed(1)} source px`;
+      });}
+  } el('detail').textContent=msg;
+}
+function stop(){if(timer!==null)clearInterval(timer);timer=null;el('play').textContent='Play';}
+function seek(t){frame=Math.min(last,Math.max(0,t));render();}
+el('prev').onclick=()=>{stop();seek(frame-1);};el('next').onclick=()=>{stop();seek(frame+1);};
+el('slider').oninput=e=>{stop();seek(Number(e.target.value));};el('point').onchange=render;
+el('play').onclick=()=>{if(timer!==null){stop();return;}if(frame===last)seek(0);el('play').textContent='Pause';timer=setInterval(()=>{seek(frame+1);if(frame===last)stop();},125);};render();
+</script>

@@ -6,7 +6,8 @@ from tapnet.tapvid3d.evaluation.metrics import compute_tapvid3d_metrics
 
 def evaluate_2d(sample, pred_tracks, pred_visible):
 
-    _, h, w, _ = sample["video"].shape
+    # Offline prediction bundles retain image dimensions instead of RGB frames.
+    h, w = sample["video"].shape[1:3] if "video" in sample else sample["image_hw"]
 
     # Resize coordinates to 256 x 256
     scale = np.array([256 / w, 256 / h])

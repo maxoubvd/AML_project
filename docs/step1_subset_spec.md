@@ -2,10 +2,10 @@
 
 **Goal:** show, with official benchmark metrics, one concrete flaw of each model on a subset chosen to expose it, plus at least 3 commented qualitative examples. Everything must reuse the shared code merged in `main` (`src/datasets`, `src/evaluation`, `scripts/evaluate.py`; see `docs/eval_common_spec.md`).
 
-| Part | Owner | Branch | Benchmark |
-|---|---|---|---|
-| A. VGGT: non-rigid motion | Paul | `exp/vggt_non_rigid` (existing), PR into `main` | TAP-Vid DAVIS (2D) |
-| B. D4RT: independent queries / temporal coupling | Mohammadreza | `feat/step1-d4rt` from `main` | TAPVid-3D (3D) |
+| Part                                             | Owner        | Branch                                              | Benchmark          |
+| ------------------------------------------------ | ------------ | --------------------------------------------------- | ------------------ |
+| A. VGGT: non-rigid motion                        | Paul         | `exp/vggt_non_rigid` (existing), PR into `main` | TAP-Vid DAVIS (2D) |
+| B. D4RT: independent queries / temporal coupling | Mohammadreza | `feat/step1-d4rt` from `main`                   | TAPVid-3D (3D)     |
 
 ## What already exists
 
@@ -32,9 +32,9 @@
 
 ### Evidence
 
-| Table row | Non-rigid subset | Rigid subset |
-|---|---|---|
-| VGGT | AJ / <δ_avg / OA | AJ / <δ_avg / OA |
+| Table row                 | Non-rigid subset  | Rigid subset      |
+| ------------------------- | ----------------- | ----------------- |
+| VGGT                      | AJ / <δ_avg / OA | AJ / <δ_avg / OA |
 | CoTracker3 (same windows) | AJ / <δ_avg / OA | AJ / <δ_avg / OA |
 
 CoTracker3 is the control: if it also drops on the non-rigid subset, the gap comes from sequence difficulty, not from VGGT. Then show 3 qualitative examples (GT vs prediction overlay), each with its own AJ / <δ_avg / OA and a comment linking the failure to the claim.

@@ -220,10 +220,8 @@ def export_iterations(data, specs, source_path, destination):
     return paths
 
 
-def prepare_model_inputs(clip, preprocess):
-    """Call VGGT's native preprocessing and map annotations through its resize/crop."""
-    validate_clip(clip)
-    frames = clip["frames_rgb"]
+def preprocess_frames(frames, preprocess):
+    """Apply VGGT's native RGB preprocessing and return its coordinate transform."""
     h, w = frames.shape[1:3]
     resized_w = 518
     resized_h = round(h * (resized_w / w) / 14) * 14
@@ -240,6 +238,18 @@ def prepare_model_inputs(clip, preprocess):
         images = preprocess(paths, mode="crop")
     if tuple(images.shape) != (len(frames), 3, output_h, resized_w):
         raise RuntimeError("VGGT preprocessing differs from the expected crop transform; do not use mismatched annotation coordinates.")
+    transform = dict(source_hw=[h, w], resized_hw=[resized_h, resized_w], input_hw=[output_h, resized_w],
+                     crop_top=crop_top, mode="crop")
+    return images, transform
+
+
+def prepare_model_inputs(clip, preprocess):
+    """Call VGGT's native preprocessing and map annotations through its resize/crop."""
+    validate_clip(clip)
+    images, transform = preprocess_frames(clip["frames_rgb"], preprocess)
+    resized_h, resized_w = transform["resized_hw"]
+    output_h, _ = transform["input_hw"]
+    crop_top = transform["crop_top"]
     points = clip["points_normalized"] * np.array([resized_w, resized_h], dtype=np.float32) - np.array([0, crop_top], dtype=np.float32)
     in_crop = np.isfinite(points).all(axis=-1)
     in_crop &= (points[..., 0] >= 0) & (points[..., 0] < resized_w) & (points[..., 1] >= 0) & (points[..., 1] < output_h)
@@ -251,8 +261,6 @@ def prepare_model_inputs(clip, preprocess):
                        points_normalized=clip["points_normalized"][eligible], points_input_xy=points[eligible],
                        occluded=clip["occluded"][eligible], in_crop=in_crop[eligible],
                        query_points_xy=points[eligible, 0].copy())
-    transform = dict(source_hw=[h, w], resized_hw=[resized_h, resized_w], input_hw=[output_h, resized_w],
-                     crop_top=crop_top, mode="crop")
     return images, annotations, transform
 
 
