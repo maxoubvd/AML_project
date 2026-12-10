@@ -209,6 +209,27 @@ Use `--subset` with a subset text file to evaluate selected sequences. With `--s
 
 Per-sequence scores and their mean are saved in `results/<task>/<tracker>.csv`.
 
+### Resumable VGGT 3D evaluation
+
+`vggt_3d` checkpoints each completed official query-time group under
+`results/checkpoints/vggt_3d/<sequence>/`. The group archive is written
+atomically. On restart, completed groups are loaded and skipped; the manifest
+rejects changed video/query data, cached VGGT geometry, model revision/weights,
+or tracking settings. Keep the checkpoint directory to resume, and use the
+same `--checkpoint-dir` value for every run. A Ctrl+C during a group leaves
+that unfinished group to be computed again; all previously completed groups
+remain reusable. Depth estimation is not part of this evaluation command.
+
+The canonical `juggle_5` sequence has a dedicated subset file. From the
+repository root, start or resume its evaluation with:
+
+```bash
+python -m scripts.evaluate --task 3d --tracker vggt_3d --data data/tapvid3d --subset configs/subsets/vggt_juggle_5.txt --checkpoint-dir results/checkpoints/vggt_3d_juggle_5
+```
+
+Progress reports completed query groups, elapsed time, and an estimated
+remaining time. Evaluation metrics are written when the sequence finishes.
+
 ### Validation
 
 - Ground-truth sanity checks: all metrics equal to 1.0.
