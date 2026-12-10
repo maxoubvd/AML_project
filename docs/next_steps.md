@@ -1,0 +1,131 @@
+# Next steps (agreed on 2026-12-10)
+
+This plan was sent to the team on 2026-12-10, and Paul and Mohammadreza agreed to it. It complements [README.md](README.md) (branches and specs) and the code review of `exp/vggt_non_rigid` that was sent to Paul. The section numbers §1 to §5 below refer to that review.
+
+## Why this plan
+
+Two problems block the Step 2 and Step 3 tables:
+
+1. **There are two different VGGT 2D trackers.** Paul's `src/tracking/vggt.py` (on `exp/vggt_non_rigid`) and the 2D part of Mohammadreza's `src/tracking/vggt_3d.py` (on `feat/depth-lifting`) differ in two ways:
+
+   | | Paul | Mohammadreza |
+   |---|---|---|
+   | Windows | one VGGT pass from the query frame to the end of the clip; works only on short clips (6–20 frames) | 8-frame windows with a 2-frame overlap, each window restarting from the position predicted by the previous one |
+   | Visibility | `vis > 0.5` | `vis ≥ 0.5 and conf ≥ 0.5` |
+
+   The Q6 (2D) and Q7/Q8 (3D) rows for VGGT would therefore not measure the same tracker. The chained windows are also the most likely cause of the low end-to-end VGGT 3D score on Juggle: 3D-AJ 0.015, against 0.185 for the GT-2D upper bound. Over about 25 relays, errors accumulate, and the query's appearance is re-read at a predicted, possibly wrong or occluded, location. This is our inference and has not been checked yet.
+
+2. **The 2D rows are not evaluated under the same protocol.** VGGT only runs on short windows, while the baselines were scored on full videos. Q6 needs every row on the same frames.
+
+The fix is a single shared VGGT 2D tracker, a single window protocol for all of Q6, and `scripts/evaluate.py` from `main` as the only evaluation script in every branch.
+
+## Order and dependencies
+
+```
+exp/vggt_non_rigid ── PR 1 (§1–§3: shared VGGT tracker) ──► main
+        │                                                    │
+        │                                                    ├──► feat/3d-tracking (VGGT 3D on the shared tracker)
+        │                                                    └──► feat/2d-models (VGGT row of Q6)
+        └── PR 2 (§4–§5: windows file, subsets) ──► main
+                                                     │
+                                                     ├──► feat/2d-baselines-eval (baselines on the windows)
+                                                     └──► feat/2d-models (Q6 table)
+
+feat/depth-lifting (PR #8) ──► main      independent, merge now
+feat/step1-d4rt (PR #5)    ──► main      after the pipeline check
+```
+
+PR 1 of `exp/vggt_non_rigid` blocks the most work, so it comes first.
+
+## The shared VGGT 2D tracker
+
+It lives in `src/tracking/vggt.py` as `VGGTTracker2D` and is registered as `"vggt"` in `TRACKERS["2d"]`.
+
+**Windows anchored on the query frame.** VGGT's tracking head reads the query's appearance in the first frame of its input. For each query frame `t_q`, each window is therefore the query frame followed by the next chunk of `w - 1` frames:
+
+```
+[t_q, t_q+1, ..., t_q+w-1]
+[t_q, t_q+w, ..., t_q+2w-2]
+...
+```
+
+Consecutive chunks do not need to overlap, because every window is anchored on the real query frame, so no error carries over from one window to the next. On a clip shorter than `w`, the result must be identical to Paul's current wrapper. That is the regression check.
+
+**Backward tracking.** DAVIS uses query-first, so the frames before `t_q` are not scored. TAPVid-3D official queries can be in the middle of the video, though, and every frame is scored. The tracker must also support backward windows, `[t_q, t_q-1, ..., t_q-w+1]` and so on. VGGT makes no assumption about frame order, so this is the same code with reversed indices.
+
+**Window length `w`.** It is a constructor argument, bounded by GPU memory (6 GB on our laptops, 15 GB on a Colab T4). Alexis is currently measuring the effect of the window size on VGGT, and his result sets the default value.
+
+**Visibility.** The tracker exposes the raw `vis` and `conf` scores, and the rule is a parameter (`vis > τ`, or `vis·conf > τ`). The rule and `τ` are chosen by AJ on `configs/subsets/davis_tuning.txt` with `scripts/tune.py`, like the baselines. One inference pass is enough: the raw scores are stored and the thresholds applied afterwards. The chosen values become the class defaults.
+
+## Steps per branch
+
+### `exp/vggt_non_rigid`: Paul
+
+**PR 1: shared tracker (§1 to §3 of the review)**
+
+- [ ] §1: merge `origin/main`. For `scripts/evaluate.py`, keep the version from `main`, then re-add only the registry line `"vggt": _vggt` and, if needed, a generic `--windows` argument passed to `load_tapvid`.
+- [ ] §1: check the shared files. `lk` on `davis_no_tuning.txt` must give AJ 0.351, `gt` on `davis_test.txt` must give AJ = OA = 1.0, and `base.py` must have no import from `src.tracking.comparison`.
+- [ ] §2: cleanup (dataset archive files, timestamped runs, `.gitignore` revert, notebook outputs, pilot scripts).
+- [ ] §3: wrapper based on the pip-installed `vggt` package. `configure_device`, `load_memory_efficient` and `preprocess_frames` move into `src/models/vggt_utils.py`.
+- [ ] New: windows anchored on the query frame, forward and backward (see above).
+- [ ] New: visibility rule as a parameter, tuned on `davis_tuning.txt`.
+- [ ] Open a PR into `main`.
+
+**PR 2: Step 1 deliverables (§4 and §5 of the review)**
+
+- [ ] §4: window file in `configs/windows/`, and the window protocol documented in the README.
+- [ ] §5: rigidity score, correlations with VGGT AJ and with the CoTracker3 − VGGT gap, the subsets, the VGGT vs CoTracker3 table from `scripts/evaluate.py`, and 3 qualitative examples.
+- [ ] Open a PR into `main`.
+
+### `feat/depth-lifting` (PR #8): Mohammadreza
+
+- [ ] In `results/depth_lifting_q7.md`, mark the Juggle end-to-end result (3D-AJ 0.015) as coming from the old chained-window version, to be replaced.
+- [ ] In `vggt_3d.py`, remove the `camera_to_world` → `world_to_camera` round trip. It uses the same poses both ways, so it does nothing.
+- [ ] Merge. The lifting code and the GT-2D upper bounds do not depend on the 2D tracker.
+
+Alexis is currently studying the VGGT window size on this branch. Either he finishes before the merge, or he moves to his own branch from `main` after it, so that PR #8 is not held back.
+
+### `feat/step1-d4rt` (PR #5): Mohammadreza
+
+- [ ] Rule out a pipeline bug before any conclusion. Open-D4RT gets 2.6% 3D-AJ on the three DriveTrack clips (one at 0.00%), against 25.7% in Table 4 of the paper. Things to check:
+  - the coordinate frame of the predictions against the GT (camera or world);
+  - the intrinsics passed to the model;
+  - the query normalization `x/(W-1)`, `y/(H-1)` and the aspect ratio.
+- [ ] Only then defend the jitter argument for Q1. With a 3D-AJ close to 0, the measured jitter mostly reflects a wrong prediction, not a temporal instability of D4RT.
+- [ ] Condense `results/step1_analysis.md` so it can go into the report.
+
+### `feat/3d-tracking` (Q8–Q10): Mohammadreza for VGGT 3D, the rest has no owner yet
+
+After PR 1 of `exp/vggt_non_rigid` is merged:
+
+- [ ] `VGGT3DTracker` calls `VGGTTracker2D` and only adds the lifting to 3D (cached VGGT depth, intrinsics and poses). `_track_window` and `_track_path` are deleted.
+- [ ] Keep a simple cache of the 2D tracks per sample, or per query group if a Colab session is too short to finish one sample.
+- [ ] Diagnosis on Juggle: 2D AJ of the old tracks against the new ones (GT 2D = projection of the GT 3D tracks), then the new 3D-AJ, compared with the 0.185 upper bound.
+- [ ] Rerun Juggle, then Apartment, and update `results/depth_lifting_q7.md`.
+- [ ] **No owner:** the 5 baselines of the form "2D tracker + depth + camera poses" ([3d_tracking_spec.md](3d_tracking_spec.md)).
+
+### `feat/2d-baselines-eval`: Maxime
+
+`feat/2d-baselines` is merged (PR #6). The remaining baseline work (Q4) goes on this new branch from `main`.
+
+- [ ] Now: CoTracker3 on `davis_no_tuning.txt` (full videos). `results/2d/cotracker3_davis_no_tuning.csv` does not exist yet.
+- [ ] Now: ask the TA whether our definition of the DINOv3 prototype baseline is acceptable.
+- [ ] After PR 2 of `exp/vggt_non_rigid`: rerun the 5 baselines and CoTracker3 on the window file and on each subset. Check that the 5 tuning sequences are not in them.
+- [ ] Open a PR into `main`.
+
+### `feat/2d-models` (Q3, Q5, Q6): Alexis, once his window-size study is done
+
+- [ ] D4RT in 2D ([2d_models_spec.md](2d_models_spec.md)).
+- [ ] After PR 2 of `exp/vggt_non_rigid`: the Q6 table, with every 2D row (5 baselines, CoTracker3, VGGT, D4RT) scored on the same windows by `scripts/evaluate.py`. Keep the full-video scores as a reference table, since that is the standard DAVIS protocol. VGGT cannot appear in that one.
+- [ ] Write up Q5 and Q6.
+
+### `feat/extension` (Q11–Q14): team
+
+Not started. The idea still has to be validated with the TA.
+
+## Rules that apply to every branch
+
+- **Only one `scripts/evaluate.py`: the one from `main`.** A new tracker means one line in `TRACKERS`. A new evaluation option means a generic argument that every tracker can use, never a tracker-specific `if/else`.
+- **One protocol per table.** All the rows of a table are scored on the same sequences, windows and queries.
+- **Every number in a table comes from `scripts/evaluate.py`.** CSVs go in `results/` and are added with `git add -f`.
+- After any change to a loader or to the metrics, check that the `gt` tracker still gives 1.0 everywhere.
