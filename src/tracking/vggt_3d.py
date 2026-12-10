@@ -1,3 +1,9 @@
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +32,7 @@ class VGGT3DTracker(Tracker3D):
         overlap=2,
         visibility_threshold=0.5,
         confidence_threshold=0.5,
+        checkpoint_dir="results/checkpoints/vggt_3d",
         model=None,
     ):
         if window < 2 or not 1 <= overlap < window:
@@ -43,6 +50,9 @@ class VGGT3DTracker(Tracker3D):
         self.overlap = overlap
         self.visibility_threshold = visibility_threshold
         self.confidence_threshold = confidence_threshold
+        self.checkpoint_dir = (
+            None if checkpoint_dir is None else Path(checkpoint_dir)
+        )
         self.model = model
 
     def _load_model(self):
@@ -108,7 +118,13 @@ class VGGT3DTracker(Tracker3D):
         if np.any(intrinsics[:, :2] <= 0):
             raise ValueError("VGGT focal lengths must be positive")
 
-        tracks_2d, visible_2d = self._track_2d(video, queries)
+        geometry_hash = self._hash_arrays(depth, intrinsics, cam_to_world)
+        tracks_2d, visible_2d = self._track_2d(
+            video,
+            queries,
+            sample_name=sample["name"],
+            geometry_hash=geometry_hash,
+        )
         tracks_camera = lift_tracks(
             tracks_2d, visible_2d, depth, intrinsics
         )
@@ -229,7 +245,137 @@ class VGGT3DTracker(Tracker3D):
                 break
             offset += step
 
-    def _track_2d(self, video, queries):
+    @staticmethod
+    def _hash_arrays(*arrays):
+        digest = hashlib.sha256()
+        for value in arrays:
+            array = np.ascontiguousarray(value)
+            digest.update(str(array.dtype).encode("ascii"))
+            digest.update(json.dumps(array.shape).encode("ascii"))
+            digest.update(memoryview(array).cast("B"))
+        return digest.hexdigest()
+
+    def _model_fingerprint(self):
+        model = self.model
+        config = getattr(model, "config", None)
+        identity = {
+            "class": f"{type(model).__module__}.{type(model).__qualname__}",
+            "name": getattr(config, "_name_or_path", None),
+            "revision": getattr(config, "_commit_hash", None),
+        }
+        state = model.state_dict() if hasattr(model, "state_dict") else {}
+        identity["state"] = [
+            (name, tuple(tensor.shape), str(tensor.dtype))
+            for name, tensor in state.items()
+        ]
+
+        if not identity["revision"]:
+            digest = hashlib.sha256()
+            for name, tensor in state.items():
+                digest.update(name.encode("utf-8"))
+                value = tensor.detach().reshape(-1).view(torch.uint8)
+                digest.update(memoryview(value.cpu().contiguous().numpy()).cast("B"))
+            identity["weights_sha256"] = digest.hexdigest()
+
+        track_head = getattr(model, "track_head", None)
+        identity["tracker_iterations"] = getattr(track_head, "iters", None)
+        return identity
+
+    @staticmethod
+    def _atomic_write_json(path, value):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as output:
+                temp_path = Path(output.name)
+                json.dump(value, output, sort_keys=True, indent=2)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temp_path, path)
+        finally:
+            if temp_path is not None and temp_path.exists():
+                temp_path.unlink()
+
+    def _checkpoint_sample_dir(self, sample_name):
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(sample_name))
+        sample_hash = hashlib.sha256(str(sample_name).encode("utf-8")).hexdigest()[:10]
+        return self.checkpoint_dir / f"{safe_name}-{sample_hash}"
+
+    @staticmethod
+    def _format_duration(seconds):
+        if seconds is None or not np.isfinite(seconds):
+            return "--:--:--"
+        seconds = max(0, int(seconds))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+    @staticmethod
+    def _group_checkpoint_path(directory, query_time):
+        return directory / f"group_{query_time}.npz"
+
+    def _save_group_checkpoint(
+        self, path, fingerprint, query_time, point_indices,
+        tracks, visible, duration,
+    ):
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w+b",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as output:
+                temp_path = Path(output.name)
+                np.savez(
+                    output,
+                    fingerprint=np.asarray(fingerprint),
+                    query_time=np.asarray(query_time, dtype=np.int64),
+                    point_indices=point_indices,
+                    tracks=tracks,
+                    visible=visible,
+                    duration=np.asarray(duration, dtype=np.float64),
+                )
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temp_path, path)
+        finally:
+            if temp_path is not None and temp_path.exists():
+                temp_path.unlink()
+
+    def _load_group_checkpoint(
+        self, path, fingerprint, query_time, point_indices, frame_count,
+    ):
+        with np.load(path, allow_pickle=False) as checkpoint:
+            if str(checkpoint["fingerprint"].item()) != fingerprint:
+                raise ValueError(f"Incompatible VGGT group checkpoint: {path}")
+            if int(checkpoint["query_time"].item()) != query_time:
+                raise ValueError(f"Unexpected query group in checkpoint: {path}")
+            saved_indices = checkpoint["point_indices"]
+            if not np.array_equal(saved_indices, point_indices):
+                raise ValueError(f"Unexpected query indices in checkpoint: {path}")
+            tracks = checkpoint["tracks"]
+            visible = checkpoint["visible"]
+            expected_tracks = (frame_count, len(point_indices), 2)
+            expected_visible = (frame_count, len(point_indices))
+            if tracks.shape != expected_tracks or visible.shape != expected_visible:
+                raise ValueError(f"Invalid array shapes in checkpoint: {path}")
+            return (
+                tracks,
+                visible.astype(bool, copy=False),
+                float(checkpoint["duration"].item()),
+            )
+
+    def _track_2d(self, video, queries, sample_name="sample", geometry_hash=None):
+        started = time.monotonic()
         frame_count, height, width = video.shape[:3]
         if frame_count == 0:
             raise ValueError("Cannot track an empty video")
@@ -253,14 +399,93 @@ class VGGT3DTracker(Tracker3D):
         for point_index, query_time in enumerate(query_times):
             groups.setdefault(int(query_time), []).append(point_index)
 
+        group_indices = {
+            query_time: np.asarray(indices, dtype=np.int64)
+            for query_time, indices in groups.items()
+        }
+        checkpoint_dir = None
+        completed = {}
+        durations = {}
+        if self.checkpoint_dir is not None:
+            checkpoint_dir = self._checkpoint_sample_dir(sample_name)
+            checkpoint_dir.mkdir(parents=True, exist_ok=True)
+            signature = {
+                "version": 1,
+                "sample": str(sample_name),
+                "video_sha256": self._hash_arrays(video),
+                "queries_sha256": self._hash_arrays(queries),
+                "geometry_sha256": geometry_hash,
+                "model": self._model_fingerprint(),
+                "tracking": {
+                    "window": self.window,
+                    "overlap": self.overlap,
+                    "visibility_threshold": self.visibility_threshold,
+                    "confidence_threshold": self.confidence_threshold,
+                    "device": str(self.device),
+                    "resized_size": resized_size,
+                },
+                "query_groups": {
+                    str(query_time): indices.tolist()
+                    for query_time, indices in group_indices.items()
+                },
+            }
+            signature = json.loads(json.dumps(signature, sort_keys=True))
+            manifest_path = checkpoint_dir / "manifest.json"
+            if manifest_path.exists():
+                with manifest_path.open(encoding="utf-8") as manifest_file:
+                    saved_signature = json.load(manifest_file)
+                if saved_signature != signature:
+                    raise ValueError(
+                        f"VGGT checkpoint is incompatible with this dataset, "
+                        f"model, or tracking configuration: {checkpoint_dir}"
+                    )
+            elif any(checkpoint_dir.glob("group_*.npz")):
+                raise RuntimeError(
+                    f"VGGT group checkpoints exist without a manifest: {checkpoint_dir}"
+                )
+            else:
+                self._atomic_write_json(manifest_path, signature)
+
+            fingerprint = hashlib.sha256(
+                json.dumps(signature, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            for query_time, indices in group_indices.items():
+                group_path = self._group_checkpoint_path(checkpoint_dir, query_time)
+                if group_path.exists():
+                    group_tracks, group_visible, duration = self._load_group_checkpoint(
+                        group_path,
+                        fingerprint,
+                        query_time,
+                        indices,
+                        frame_count,
+                    )
+                    completed[query_time] = (group_tracks, group_visible)
+                    durations[query_time] = duration
+
         tracks = np.full(
             (frame_count, len(queries), 2), np.nan, dtype=np.float32
         )
         visible = np.zeros((frame_count, len(queries)), dtype=bool)
         original_size = (height, width)
+        done = len(completed)
+        total = len(group_indices)
+        average_group_time = (
+            sum(durations.values()) / len(durations) if durations else None
+        )
+        print(
+            f"VGGT {sample_name}: groups {done}/{total}; "
+            f"elapsed {self._format_duration(time.monotonic() - started)}; "
+            f"ETA {self._format_duration(average_group_time * (total - done) if average_group_time is not None else None)}"
+        )
 
-        for query_time, point_indices in groups.items():
-            point_indices = np.asarray(point_indices, dtype=np.int64)
+        for query_time, point_indices in group_indices.items():
+            if query_time in completed:
+                group_tracks, group_visible = completed[query_time]
+                tracks[:, point_indices] = group_tracks
+                visible[:, point_indices] = group_visible
+                continue
+
+            group_started = time.monotonic()
             self._track_path(
                 resized_video,
                 1,
@@ -286,6 +511,38 @@ class VGGT3DTracker(Tracker3D):
                 )
 
             visible[query_time, point_indices] = True
+            duration = time.monotonic() - group_started
+            completed[query_time] = (
+                tracks[:, point_indices].copy(),
+                visible[:, point_indices].copy(),
+            )
+            if checkpoint_dir is not None:
+                group_path = self._group_checkpoint_path(checkpoint_dir, query_time)
+                self._save_group_checkpoint(
+                    group_path,
+                    fingerprint,
+                    query_time,
+                    point_indices,
+                    tracks[:, point_indices],
+                    visible[:, point_indices],
+                    duration,
+                )
+            durations[query_time] = duration
+
+            done += 1
+            elapsed = time.monotonic() - started
+            average_group_time = (
+                sum(durations.values()) / len(durations) if durations else None
+            )
+            eta = (
+                average_group_time * (total - done)
+                if average_group_time is not None else None
+            )
+            print(
+                f"VGGT {sample_name}: groups {done}/{total}; "
+                f"elapsed {self._format_duration(elapsed)}; "
+                f"ETA {self._format_duration(eta)}"
+            )
 
         return tracks, visible
 

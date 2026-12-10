@@ -56,9 +56,9 @@ def _depth_anything_gt2d():
     return GT2DDepthLifting("depth_anything")
 
 
-def _vggt_3d():
+def _vggt_3d(checkpoint_dir):
     from src.tracking.vggt_3d import VGGT3DTracker
-    return VGGT3DTracker()
+    return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
 
 
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
@@ -91,6 +91,11 @@ def main():
     parser.add_argument("--task", choices=["2d", "3d"], required=True)
     parser.add_argument("--data", required=True)
     parser.add_argument("--subset", default=None)
+    parser.add_argument(
+        "--checkpoint-dir",
+        default="results/checkpoints/vggt_3d",
+        help="VGGT group checkpoints; use the same path to resume",
+    )
     all_names = sorted({"gt"} | {n for task in TRACKERS.values() for n in task})
     parser.add_argument("--tracker", choices=all_names, default="static")
     args = parser.parse_args()
@@ -106,7 +111,12 @@ def main():
         samples = load_tapvid3d(args.data, args.subset)
         evaluate = evaluate_3d
 
-    tracker = None if args.tracker == "gt" else TRACKERS[args.task][args.tracker]()
+    if args.tracker == "gt":
+        tracker = None
+    elif args.tracker == "vggt_3d":
+        tracker = _vggt_3d(args.checkpoint_dir)
+    else:
+        tracker = TRACKERS[args.task][args.tracker]()
 
     results = []
 
