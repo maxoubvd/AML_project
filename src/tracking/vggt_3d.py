@@ -11,11 +11,7 @@ import torch
 import torch.nn.functional as F
 
 from src.tracking.base import Tracker3D
-from src.tracking.lifting import (
-    camera_to_world,
-    lift_tracks,
-    world_to_camera,
-)
+from src.tracking.lifting import lift_tracks
 
 
 class VGGT3DTracker(Tracker3D):
@@ -128,11 +124,6 @@ class VGGT3DTracker(Tracker3D):
         tracks_camera = lift_tracks(
             tracks_2d, visible_2d, depth, intrinsics
         )
-
-        # VGGT's pose cache maps per-frame camera points to a common world
-        # frame. Restore camera coordinates for evaluate_3d's convention.
-        tracks_world = camera_to_world(tracks_camera, cam_to_world)
-        tracks_camera = world_to_camera(tracks_world, cam_to_world)
 
         valid = np.isfinite(tracks_camera).all(axis=-1)
         visible = visible_2d & valid & (tracks_camera[..., 2] > 0)

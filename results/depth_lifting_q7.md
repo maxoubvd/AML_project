@@ -75,22 +75,26 @@ All four cached outputs contain finite, positive depth values, and the first cam
 
 ## 7. End-to-End VGGT 3D Tracking
 
-The end-to-end tracker is implemented in [`src/tracking/vggt_3d.py`](../src/tracking/vggt_3d.py) and registered in [`scripts/evaluate.py`](../scripts/evaluate.py) as `vggt_3d`. It groups official queries by query time, anchors each path at its query frame, and tracks forward and backward through eight-frame windows with two-frame overlap. It then lifts the predicted 2D tracks using cached VGGT depth and intrinsics, transforms through the cached camera-to-world poses, and returns per-frame camera-coordinate tracks for the shared `evaluate_3d` metrics.
+The end-to-end tracker is implemented in [`src/tracking/vggt_3d.py`](../src/tracking/vggt_3d.py) and registered in [`scripts/evaluate.py`](../scripts/evaluate.py) as `vggt_3d`. It groups official queries by query time, anchors each path at its query frame, and tracks forward and backward through eight-frame windows with two-frame overlap. It then lifts the predicted 2D tracks using cached VGGT depth and intrinsics. `lift_tracks` already returns coordinates in each frame's camera coordinate system, which is the shared `evaluate_3d` convention; no camera-to-world-to-camera conversion is needed.
 
-A minimal end-to-end smoke test passed on canonical Juggle using three frames and six queries across two query times. It exercised query-anchored tracking, cached lifting and pose conversion, and `evaluate_3d`; it took about 28.68 seconds including model loading, with about 4.69 GiB peak allocated on the RTX 3050 6 GB GPU.
+A previously run minimal end-to-end smoke test used canonical Juggle with three frames and six queries across two query times. It exercised query-anchored tracking, cached lifting, the then-present pose round trip, and `evaluate_3d`; it took about 28.68 seconds including model loading, with about 4.69 GiB peak allocated on the RTX 3050 6 GB GPU. This is historical validation of the prior implementation, not a fresh run of the current tracker.
 
 A separate current-configuration window benchmark measured approximately 6.80 seconds per typical Apartment window and 3.41 seconds per typical Juggle window. Peak allocated/reserved GPU memory was 5,070/5,784 MiB for Apartment and 4,492/4,904 MiB for Juggle. Based on 14,147 Apartment and 3,725 Juggle query-anchored window calls, the full two-sequence run is estimated at approximately 30.2 hours on this GPU.
 
 ### Completed Juggle run
 
-The canonical Juggle evaluation used 461 queries over 150 frames. It completed all 147 query-time groups on a Google Colab Tesla T4 in 2 hours, 40 minutes, and 7 seconds, including model download and initialization. All 147 checkpoint files and the final CSV were saved to Google Drive. The metrics below are from [`vggt_3d_vggt_juggle_5.csv`](./3d/vggt_3d_vggt_juggle_5.csv).
+The existing canonical Juggle end-to-end result used 461 queries over 150 frames and completed all 147 query-time groups on a Google Colab Tesla T4 in 2 hours, 40 minutes, and 7 seconds, including model download and initialization. **This result is from the old chained-window implementation and is pending replacement; treat its 3D metrics as historical, not as the result of the corrected implementation.** The 147 checkpoint files and CSV are retained. The metrics below are from [`vggt_3d_vggt_juggle_5.csv`](./3d/vggt_3d_vggt_juggle_5.csv).
 
 | Sequence | Evaluation | 3D-AJ | APD_3D | OA |
 |---|---|---:|---:|---:|
-| Juggle | VGGT end-to-end | 0.014809348421894125 | 0.028884946861116777 | 0.8950253073029646 |
+| Juggle | VGGT end-to-end (old chained-window implementation; pending replacement) | 0.014809348421894125 | 0.028884946861116777 | 0.8950253073029646 |
 | Juggle | VGGT GT-2D upper bound | 0.1848586664634879 | 0.2855747947441955 | 0.9989154013015183 |
 
-The end-to-end metrics are lower than the canonical VGGT GT-2D upper-bound metrics on Juggle. This comparison reports the measured difference and does not attribute it to a particular cause. The upper-bound result uses ground-truth 2D tracks, intrinsics, and visibility, whereas the end-to-end result evaluates the full tracker and lifting pipeline.
+The old end-to-end metrics are lower than the canonical VGGT GT-2D upper-bound metrics on Juggle. This comparison reports the measured difference and does not attribute it to a particular cause. The upper-bound result uses ground-truth 2D tracks, intrinsics, and visibility, whereas the historical end-to-end result evaluates the old tracker and lifting pipeline.
+
+### Recovered Juggle 2D-AJ
+
+The recovered VGGT 2D tracks and visibility were assembled from the 147 saved query-group checkpoints for all 461 canonical queries; inference was not rerun. Ground-truth 2D tracks were projected from canonical 3D annotations with the sample intrinsics and scored using the official TAP-Vid metric. The `strided` query mask was used because 458 queries have visible ground truth before their query frame; it excludes each query frame while evaluating observations on both sides. The recovered 2D-AJ is **0.200360 (20.04%)**, with APD 0.313261 and OA 0.894350. See [`vggt_2d_juggle_5.csv`](./2d/vggt_2d_juggle_5.csv) and the [checkpoint evaluation details](./2d/vggt_2d_juggle_5_checkpoint_eval.md).
 
 The Apartment end-to-end evaluation was interrupted after 6 of 281 query-time groups. Checkpoint persistence for Apartment has not yet been verified, so no Apartment end-to-end metrics or combined end-to-end mean are reported. The earlier 30.2-hour estimate was a benchmark-based estimate for running both sequences on the benchmark GPU; it is not a measured runtime for this Colab run.
 
@@ -100,4 +104,4 @@ VGGT can be adapted to 3D tracking by combining 2D trajectories with its own est
 
 In the canonical depth-only upper-bound metrics, VGGT produced higher 3D-AJ and APD_3D scores than Depth Anything 3. VGGT also had lower temporal scale variation in the retained prior diagnostic; that diagnostic was not recomputed on the canonical queries.
 
-The canonical depth upper-bound evaluation covers two sequences and uses ground-truth 2D tracks, intrinsics, and visibility. The completed canonical Juggle end-to-end run has lower 3D-AJ, APD_3D, and OA than its VGGT GT-2D comparison. Apartment is incomplete, so the end-to-end comparison is limited to Juggle and no combined end-to-end mean is reported. Apartment checkpoint persistence remains unverified.
+The canonical depth upper-bound evaluation covers two sequences and uses ground-truth 2D tracks, intrinsics, and visibility. The existing Juggle end-to-end row is from the old chained-window implementation and remains pending replacement; Apartment is incomplete, so no current end-to-end comparison or combined end-to-end mean is reported. Apartment checkpoint persistence remains unverified.
