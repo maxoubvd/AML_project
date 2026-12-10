@@ -1,10 +1,11 @@
 import numpy as np
 
-from tapnet.tapvid.evaluation_datasets import compute_tapvid_metrics
 from tapnet.tapvid3d.evaluation.metrics import compute_tapvid3d_metrics
 
 
 def evaluate_2d(sample, pred_tracks, pred_visible):
+
+    from tapnet.tapvid.evaluation_datasets import compute_tapvid_metrics
 
     _, h, w, _ = sample["video"].shape
 
