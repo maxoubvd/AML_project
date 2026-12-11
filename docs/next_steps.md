@@ -19,23 +19,22 @@ Two problems block the Step 2 and Step 3 tables:
 
 The fix is a single shared VGGT 2D tracker, a single window protocol for all of Q6, and `scripts/evaluate.py` from `main` as the only evaluation script in every branch.
 
-## Order and dependencies
+## Order of the PRs into main
 
-```
-exp/vggt_non_rigid ── PR 1 (§1–§3: shared VGGT tracker) ──► main
-        │                                                    │
-        │                                                    ├──► feat/3d-tracking (VGGT 3D on the shared tracker)
-        │                                                    └──► feat/2d-models (VGGT row of Q6)
-        └── PR 2 (§4–§5: windows file, subsets) ──► main
-                                                     │
-                                                     ├──► feat/2d-baselines-eval (baselines on the windows)
-                                                     └──► feat/2d-models (Q6 table)
+Already in `main`: #3 (evaluation framework), #4 and #8 (depth lifting, Q7), #6 (2D baselines, Q4), #7 (official TAPVid-3D queries), #5 (D4RT Step 1, Q1/Q2).
 
-feat/depth-lifting (PR #8) ──► main      independent, merge now
-feat/step1-d4rt (PR #5)    ──► main      after the pipeline check
-```
+| # | PR | Branch | Owner | Waits for | Status |
+|---|---|---|---|---|---|
+| 1 | D4RT Step 1 (Q1, Q2) | `feat/step1-d4rt` | Mohammadreza | — | merged as #5 |
+| 2 | **PR A:** CoTracker3 on full videos, plan update, cleanup | `feat/2d-baselines-eval` | Maxime | — | in progress |
+| 3 | **PR 1:** shared VGGT 2D tracker | `exp/vggt_non_rigid` | Paul | — | to do, **blocks the most work** |
+| 4 | **PR 2:** window file, subsets, Step 1 deliverables | `exp/vggt_non_rigid` | Paul | 3 | to do |
+| 5 | VGGT 3D and the "2D tracker + depth" baselines (Q8–Q10) | `feat/3d-tracking` | Mohammadreza (VGGT 3D), baselines TBD | 3 | to do, in parallel with 4 |
+| 6 | **PR B:** baselines and CoTracker3 on the windows and subsets | new branch from `main` | Maxime | 4 | to do |
+| 7 | D4RT in 2D and the Q6 table (Q3, Q5, Q6) | `feat/2d-models` | Alexis | 4 and 6 (Q6 table only) | to do; D4RT 2D can start now |
+| 8 | Extension (Q11–Q14) | `feat/extension` | team | 5 and 7 | to do |
 
-PR 1 of `exp/vggt_non_rigid` blocks the most work, so it comes first.
+In short: what waits for nothing goes now (1, 2); PR 1 of Paul unblocks the 3D work (5); PR 2 of Paul unblocks everything that uses the windows (6, then the Q6 table in 7).
 
 ## The shared VGGT 2D tracker
 
@@ -79,20 +78,21 @@ Consecutive chunks do not need to overlap, because every window is anchored on t
 
 ### `feat/depth-lifting` (PR #8): Mohammadreza
 
-- [ ] In `results/depth_lifting_q7.md`, mark the Juggle end-to-end result (3D-AJ 0.015) as coming from the old chained-window version, to be replaced.
-- [ ] In `vggt_3d.py`, remove the `camera_to_world` → `world_to_camera` round trip. It uses the same poses both ways, so it does nothing.
-- [ ] Merge. The lifting code and the GT-2D upper bounds do not depend on the 2D tracker.
+- [x] In `results/depth_lifting_q7.md`, mark the Juggle end-to-end result (3D-AJ 0.015) as coming from the old chained-window version, to be replaced.
+- [x] In `vggt_3d.py`, remove the `camera_to_world` → `world_to_camera` round trip. It uses the same poses both ways, so it does nothing.
+- [x] Merge (2026-12-10). The lifting code and the GT-2D upper bounds do not depend on the 2D tracker.
 
 Alexis is currently studying the VGGT window size on this branch. Either he finishes before the merge, or he moves to his own branch from `main` after it, so that PR #8 is not held back.
 
 ### `feat/step1-d4rt` (PR #5): Mohammadreza
 
-- [ ] Rule out a pipeline bug before any conclusion. Open-D4RT gets 2.6% 3D-AJ on the three DriveTrack clips (one at 0.00%), against 25.7% in Table 4 of the paper. Things to check:
+- [x] Rule out a pipeline bug before any conclusion. Open-D4RT gets 2.6% 3D-AJ on the three DriveTrack clips (one at 0.00%), against 25.7% in Table 4 of the paper. Things to check:
   - the coordinate frame of the predictions against the GT (camera or world);
   - the intrinsics passed to the model;
   - the query normalization `x/(W-1)`, `y/(H-1)` and the aspect ratio.
-- [ ] Only then defend the jitter argument for Q1. With a 3D-AJ close to 0, the measured jitter mostly reflects a wrong prediction, not a temporal instability of D4RT.
-- [ ] Condense `results/step1_analysis.md` so it can go into the report.
+- [x] Only then defend the jitter argument for Q1. With a 3D-AJ close to 0, the measured jitter mostly reflects a wrong prediction, not a temporal instability of D4RT.
+- [x] Condense `results/step1_analysis.md` so it can go into the report.
+- [x] Merged (2026-12-11). The audit found no pipeline bug, but the gap with the paper remains unexplained (see `results/step1_analysis.md`).
 
 ### `feat/3d-tracking` (Q8–Q10): Mohammadreza for VGGT 3D, the rest has no owner yet
 
@@ -106,11 +106,17 @@ After PR 1 of `exp/vggt_non_rigid` is merged:
 
 ### `feat/2d-baselines-eval`: Maxime
 
-`feat/2d-baselines` is merged (PR #6). The remaining baseline work (Q4) goes on this new branch from `main`.
+`feat/2d-baselines` is merged (PR #6). The remaining baseline work (Q4) is split into two PRs so that the first one does not wait for Paul.
 
-- [ ] Now: CoTracker3 on `davis_no_tuning.txt` (full videos). `results/2d/cotracker3_davis_no_tuning.csv` does not exist yet.
-- [ ] Now: ask the TA whether our definition of the DINOv3 prototype baseline is acceptable.
-- [ ] After PR 2 of `exp/vggt_non_rigid`: rerun the 5 baselines and CoTracker3 on the window file and on each subset. Check that the 5 tuning sequences are not in them.
+**PR A (`feat/2d-baselines-eval`), now:**
+
+- [ ] CoTracker3 on `davis_no_tuning.txt` and `davis_test.txt` (full videos).
+- [x] This plan updated with the PR order; stray `zippp/` folder and `.zip` archives removed from `main`.
+- [ ] Open a PR into `main`.
+
+**PR B (new branch from `main`), after PR 2 of `exp/vggt_non_rigid`:**
+
+- [ ] Rerun the 5 baselines and CoTracker3 on the window file and on each subset. Check that the 5 tuning sequences are not in them.
 - [ ] Open a PR into `main`.
 
 ### `feat/2d-models` (Q3, Q5, Q6): Alexis, once his window-size study is done
@@ -121,7 +127,7 @@ After PR 1 of `exp/vggt_non_rigid` is merged:
 
 ### `feat/extension` (Q11–Q14): team
 
-Not started. The idea still has to be validated with the TA.
+Not started. The idea still has to be chosen.
 
 ## Rules that apply to every branch
 

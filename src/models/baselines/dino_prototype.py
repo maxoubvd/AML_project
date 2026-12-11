@@ -12,8 +12,7 @@ from src.tracking.base import Tracker2D
 class DinoPrototypeTracker(Tracker2D):
     """Track each point by matching an adaptive DINOv3 prototype.
 
-    Our definition of "prototype" (the assignment does not fix it; to be
-    confirmed with the TA):
+    Our definition of "prototype" (the assignment does not fix it):
       1. Initialisation: the prototype is the normalised mean of the DINOv3
          features sampled on a 3x3 neighbourhood around the query point
          (offsets of +/- ``neighbourhood`` patches), which is less sensitive to
