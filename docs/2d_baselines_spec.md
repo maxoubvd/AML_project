@@ -28,7 +28,7 @@ All trackers follow the query-first protocol: track forward from the query frame
 |---|---|---|
 | **LK** | `cv2.calcOpticalFlowPyrLK`, frame-to-frame chaining from the query frame (grayscale, pyramid levels and window size documented) | LK status flag and forward-backward error below a threshold |
 | **DINOv3 similarity** | Query descriptor = feature bilinearly sampled at the query point in the query frame. In each frame: cosine similarity with all patches, then argmax refined by a local soft-argmax for sub-patch precision | Max similarity above a threshold |
-| **DINOv3 prototype** | Like the similarity baseline, but the descriptor is a prototype: mean of features in a small neighbourhood of the query, updated with confident matches (EMA). Our own definition, so check it with the TA | Similarity to the prototype above a threshold |
+| **DINOv3 prototype** | Like the similarity baseline, but the descriptor is a prototype: mean of features in a small neighbourhood of the query, updated with confident matches (EMA). Our own definition, since the assignment does not fix it | Similarity to the prototype above a threshold |
 | **LK + DINOv3** | LK propagation. When LK fails (status or FB error) or the DINOv3 similarity at the LK position drops, re-localise with a DINOv3 search in a local window | Combined rule (documented) |
 | **DINOv3 + constant velocity** | Predict `x_t = x_{t-1} + v`, run the DINOv3 search only in a window around the prediction, then update `v` | Max similarity above a threshold |
 
