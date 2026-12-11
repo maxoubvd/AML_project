@@ -110,7 +110,7 @@ After PR 1 of `exp/vggt_non_rigid` is merged:
 
 **PR A (`feat/2d-baselines-eval`), now:**
 
-- [ ] CoTracker3 on `davis_no_tuning.txt` and `davis_test.txt` (full videos).
+- [x] CoTracker3 on `davis_no_tuning.txt` and `davis_test.txt` (full videos): AJ 0.607 on `davis_no_tuning`.
 - [x] This plan updated with the PR order; stray `zippp/` folder and `.zip` archives removed from `main`.
 - [ ] Open a PR into `main`.
 
