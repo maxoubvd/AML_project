@@ -21,12 +21,12 @@ The fix is a single shared VGGT 2D tracker, a single window protocol for all of 
 
 ## Order of the PRs into main
 
-Already in `main`: #3 (evaluation framework), #4 and #8 (depth lifting, Q7), #6 (2D baselines, Q4), #7 (official TAPVid-3D queries), #5 (D4RT Step 1, Q1/Q2).
+Already in `main`: #3 (evaluation framework), #4 and #8 (depth lifting, Q7), #6 (2D baselines, Q4), #7 (official TAPVid-3D queries), #5 (D4RT Step 1, Q1/Q2), #9 (CoTracker3 on full videos, Q4).
 
 | # | PR | Branch | Owner | Waits for | Status |
 |---|---|---|---|---|---|
 | 1 | D4RT Step 1 (Q1, Q2) | `feat/step1-d4rt` | Mohammadreza | — | merged as #5 |
-| 2 | **PR A:** CoTracker3 on full videos, plan update, cleanup | `feat/2d-baselines-eval` | Maxime | — | in progress |
+| 2 | **PR A:** CoTracker3 on full videos, plan update, cleanup | `feat/2d-baselines-eval` | Maxime | — | merged as #9 |
 | 3 | **PR 1:** shared VGGT 2D tracker | `exp/vggt_non_rigid` | Paul | — | to do, **blocks the most work** |
 | 4 | **PR 2:** window file, subsets, Step 1 deliverables | `exp/vggt_non_rigid` | Paul | 3 | to do |
 | 5 | VGGT 3D and the "2D tracker + depth" baselines (Q8–Q10) | `feat/3d-tracking` | Mohammadreza (VGGT 3D), baselines TBD | 3 | to do, in parallel with 4 |
@@ -112,7 +112,7 @@ After PR 1 of `exp/vggt_non_rigid` is merged:
 
 - [x] CoTracker3 on `davis_no_tuning.txt` and `davis_test.txt` (full videos): AJ 0.607 on `davis_no_tuning`.
 - [x] This plan updated with the PR order; stray `zippp/` folder and `.zip` archives removed from `main`.
-- [ ] Open a PR into `main`.
+- [x] Merged as #9 (2026-12-11).
 
 **PR B (new branch from `main`), after PR 2 of `exp/vggt_non_rigid`:**
 
