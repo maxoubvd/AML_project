@@ -1,5 +1,127 @@
 import argparse
+import numpy as np
+import pandas as pd
 from pathlib import Path
+from src.datasets.tapvid import load_tapvid
+from src.datasets.tapvid3d import load_tapvid3d
+from src.evaluation.metrics import evaluate_2d, evaluate_3d
+
+
+def _static_2d():
+    from src.tracking.base import StaticTracker2D
+    return StaticTracker2D()
+
+
+def _static_3d():
+    from src.tracking.base import StaticTracker3D
+    return StaticTracker3D()
+
+
+def _d4rt():
+    from src.tracking.d4rt import D4RT
+    return D4RT()
+
+
+def _cotracker3():
+    from src.tracking.cotracker import CoTracker3
+    return CoTracker3()
+
+
+def _lk():
+    from src.models.baselines.lk import LKTracker
+    return LKTracker()
+
+
+def _dino_sim():
+    from src.models.baselines.dino_similarity import DinoSimilarityTracker
+    return DinoSimilarityTracker()
+
+
+def _dino_proto():
+    from src.models.baselines.dino_prototype import DinoPrototypeTracker
+    return DinoPrototypeTracker()
+
+
+def _lk_dino():
+    from src.models.baselines.lk_dino import LKDinoTracker
+    return LKDinoTracker()
+
+
+def _dino_cv():
+    from src.models.baselines.dino_cv import DinoConstantVelocityTracker
+    return DinoConstantVelocityTracker()
+
+
+def _vggt():
+    from src.tracking.vggt import VGGTTracker2D
+    return VGGTTracker2D()
+
+
+def _vggt_gt2d():
+    from src.tracking.gt_depth_lifting import GT2DDepthLifting
+    return GT2DDepthLifting("vggt")
+
+
+def _depth_anything_gt2d():
+    from src.tracking.gt_depth_lifting import GT2DDepthLifting
+    return GT2DDepthLifting("depth_anything")
+
+
+def _vggt_3d(checkpoint_dir):
+    from src.tracking.vggt_3d import VGGT3DTracker
+    return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
+
+
+# Tracker registry: name -> factory. Imports are lazy so that a tracker's
+# dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
+# To add a tracker, add one line here. A tracker that needs the whole
+# sample (e.g. an oracle that reads the GT) sets `needs_sample = True`
+# and implements `track_sample(sample)`.
+TRACKERS = {
+    "2d": {
+        "static": _static_2d,
+        "cotracker3": _cotracker3,
+        "vggt": _vggt,
+        "lk": _lk,
+        "dino_sim": _dino_sim,
+        "dino_proto": _dino_proto,
+        "lk_dino": _lk_dino,
+        "dino_cv": _dino_cv,
+    },
+    "3d": {
+        "static": _static_3d,
+        "d4rt": _d4rt,
+        # Depth upper bounds (GT 2D tracks + cached estimated depth)
+        "vggt_gt2d": _vggt_gt2d,
+        "depth_anything_gt2d": _depth_anything_gt2d,
+        "vggt_3d": _vggt_3d,
+    },
+}
+
+
+def load_saved_predictions(sample, folder):
+    """Load raw 3D predictions only when their sample metadata matches."""
+    path = Path(folder) / f"{sample['name']}_predictions.npz"
+    if not path.is_file():
+        raise FileNotFoundError(path)
+
+    with np.load(path, allow_pickle=False) as data:
+        for key in ["queries", "gt_tracks", "gt_visible", "intrinsics"]:
+            if (
+                data[key].shape != sample[key].shape
+                or not np.allclose(data[key], sample[key], equal_nan=True)
+            ):
+                raise ValueError(f"{sample['name']}: mismatch in {key}")
+
+        tracks = data["tracks"]
+        visible = data["visible"].astype(bool)
+
+    if tracks.shape != sample["gt_tracks"].shape:
+        raise ValueError("Invalid prediction shape")
+    if visible.shape != sample["gt_visible"].shape:
+        raise ValueError("Invalid visibility shape")
+
+    return tracks, visible
 
 
 def main():
@@ -7,79 +129,66 @@ def main():
     parser.add_argument("--task", choices=["2d", "3d"], required=True)
     parser.add_argument("--data", required=True)
     parser.add_argument("--subset", default=None)
-    parser.add_argument("--windows", type=Path, help="DAVIS JSON manifest with length, stride, and per-sequence starts")
     parser.add_argument(
-        "--query-points", choices=["first-visible", "first-frame"],
-        help="2D DAVIS: query each point at first visibility (default), or keep only points visible on the first selected frame",
+        "--checkpoint-dir",
+        default="results/checkpoints/vggt_3d",
+        help="VGGT group checkpoints; use the same path to resume",
     )
-    parser.add_argument("--output", type=Path, help="CSV output path; required with --windows")
-    parser.add_argument("--tracker", choices=["static", "gt", "cotracker3", "vggt"], default="static")
-    parser.add_argument("--cotracker-mode", choices=["matched", "standard-offline", "suffix-all", "whole-group"],
-                        help="Default: matched with --windows, standard-offline otherwise. Explicit modes require --output.")
-    parser.add_argument("--device", choices=["cpu", "cuda"], help="VGGT inference device (default: cuda)")
-    parser.add_argument("--vggt-root", type=Path, help="VGGT checkout (default: sibling vggt directory)")
-    parser.add_argument("--checkpoint", type=Path, help="VGGT checkpoint (default: cached model.pt)")
+    all_names = sorted({"gt"} | {n for task in TRACKERS.values() for n in task})
+    parser.add_argument("--tracker", choices=all_names, default="static")
+    parser.add_argument(
+        "--predictions-dir", default=None,
+        help="Evaluate saved raw 3D predictions without inference"
+    )
+    parser.add_argument("--output", default=None)
     args = parser.parse_args()
-    if args.task == "3d" and args.tracker in {"cotracker3", "vggt"}:
-        parser.error(f"{args.tracker} only supports 2D tracking")
-    if args.tracker != "vggt" and any(option is not None for option in (args.device, args.vggt_root, args.checkpoint)):
-        parser.error("--device, --vggt-root and --checkpoint require --tracker vggt")
-    if args.cotracker_mode is not None and (args.tracker != "cotracker3" or args.output is None):
-        parser.error("--cotracker-mode requires --tracker cotracker3 and --output")
-    if args.windows is not None and args.task != "2d":
-        parser.error("--windows only supports 2D DAVIS evaluation")
-    if args.query_points is not None and args.task != "2d":
-        parser.error("--query-points only supports 2D DAVIS evaluation")
-    if args.windows is not None and args.output is None:
-        parser.error("--windows requires --output to keep windowed and full-video scores separate")
 
-    import pandas as pd
-    from src.datasets.tapvid import load_tapvid
-    from src.datasets.tapvid3d import load_tapvid3d
-    from src.evaluation.metrics import evaluate_2d, evaluate_3d
-    from src.tracking.base import StaticTracker2D, StaticTracker3D
-    from src.tracking.comparison import track_cotracker_clip
+    if args.tracker != "gt" and args.tracker not in TRACKERS[args.task]:
+        parser.error(f"Tracker '{args.tracker}' is not available for the {args.task} task")
 
+    if args.predictions_dir and (args.task != "3d" or args.tracker == "gt"):
+        parser.error("Saved predictions require a 3D tracker")
+
+    # Select dataset and tracker
     if args.task == "2d":
-        samples = load_tapvid(
-            args.data, args.subset, windows_file=args.windows,
-            query_points=args.query_points or "first-visible",
-        )
-
-        if args.tracker == "vggt":
-            from src.tracking.vggt import VGGTTracker2D
-
-            tracker = VGGTTracker2D(args.device or "cuda", args.vggt_root, args.checkpoint)
-        elif args.tracker == "cotracker3":
-            from src.tracking.cotracker import CoTracker3
-
-            tracker = CoTracker3()
-        else:
-            tracker = StaticTracker2D()
-
+        samples = load_tapvid(args.data, args.subset)
         evaluate = evaluate_2d
-
     else:
         samples = load_tapvid3d(args.data, args.subset)
-        tracker = StaticTracker3D()
         evaluate = evaluate_3d
 
+    if args.tracker == "gt" or args.predictions_dir:
+        tracker = None
+    elif args.tracker == "vggt_3d":
+        tracker = _vggt_3d(args.checkpoint_dir)
+    else:
+        tracker = TRACKERS[args.task][args.tracker]()
+
     results = []
+    seen = set()
 
     # Evaluate each sequence
     for sample in samples:
 
-        if args.tracker == "gt":
+        name = sample["name"]
+        if name in seen:
+            raise ValueError(f"Duplicate sequence: {name}")
+        seen.add(name)
+
+        if args.predictions_dir:
+            tracks, visible = load_saved_predictions(sample, args.predictions_dir)
+
+        elif args.tracker == "gt":
             tracks = sample["gt_tracks"]
             visible = sample["gt_visible"]
 
+        elif getattr(tracker, "needs_sample", False):
+            tracks, visible = tracker.track_sample(sample)
+
         elif args.task == "2d":
-            video, queries = sample["video"], sample["queries"]
-            if args.tracker == "cotracker3":
-                mode = args.cotracker_mode or ("matched" if args.windows is not None else "standard-offline")
-                tracks, visible = track_cotracker_clip(tracker, sample, mode)
-            else:
-                tracks, visible = tracker.track(video, queries)
+            tracks, visible = tracker.track(
+                sample["video"], sample["queries"]
+            )
 
         else:
             tracks, visible = tracker.track(
@@ -88,23 +197,31 @@ def main():
             )
 
         scores = evaluate(sample, tracks, visible)
-        label = sample.get("window_id", sample["name"])
-        results.append({"name": label, **scores})
-        print(label, scores)
+        results.append({"name": sample["name"], **scores})
+        print(sample["name"], scores)
 
     if not results:
         raise ValueError("No sequences found")
+
+    if args.subset:
+        expected = set(Path(args.subset).read_text().split())
+        if seen != expected:
+            raise ValueError(f"Missing sequences: {expected - seen}")
 
     # Calculate mean scores
     df = pd.DataFrame(results)
     mean = df.mean(numeric_only=True)
     df.loc[len(df)] = {"name": "mean", **mean.to_dict()}
 
-    # Save results
-    output = args.output or Path("results") / args.task / f"{args.tracker}.csv"
+    # Keep subset-specific filenames and distinguish cached evaluations.
+    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
+    if args.predictions_dir:
+        stem += "_saved"
+    output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
     output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(output, index=False)
     print(mean)
+    print(f"Saved: {output}")
 
 
 if __name__ == "__main__":

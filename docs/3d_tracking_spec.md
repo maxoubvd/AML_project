@@ -23,7 +23,7 @@ One generic wrapper covers most rows: `Lifted3D(tracker_2d, depth_estimator)` in
 ## Fairness
 
 - All "+ depth" baselines use the **same** depth source (pick one, e.g. VGGT depth). Add a second set of rows only if time allows.
-- The same TAPVid-3D subset (Step 1 part B) and the same query-first protocol for every row.
+- The same TAPVid-3D subset (Step 1 part B) and the same official TAPVid-3D queries (`queries_xyt`, loaded by default) for every row.
 
 ## Deliverables
 

@@ -191,12 +191,16 @@ Available trackers:
 - `gt`: Ground-truth sanity check.
 - `static`: Static baseline.
 - `cotracker3`: CoTracker3 offline baseline (2D only).
+- `lk`, `dino_sim`, `dino_proto`, `lk_dino`, `dino_cv`: the mandatory 2D baselines (see below).
 
-Use `--subset` with a subset text file to evaluate selected sequences.
+Trackers are registered in the `TRACKERS` dict of `scripts/evaluate.py`; adding one takes one line.
+
+Use `--subset` with a subset text file to evaluate selected sequences. With `--subset`, the CSV is named `<tracker>_<subset>.csv`, so runs on different subsets do not overwrite each other.
 
 ### Evaluation Protocol
 
-- Query-first protocol for both benchmarks.
+- TAP-Vid DAVIS: query-first protocol (first visible frame of each GT track).
+- TAPVid-3D: the official queries stored in each file (`queries_xyt`). Files without them fall back to query-first, with a printed warning.
 - 2D coordinates rescaled to 256 × 256 for evaluation.
 - 3D trajectories expressed in per-frame camera coordinates.
 - Official median scaling for 3D evaluation.
@@ -204,6 +208,27 @@ Use `--subset` with a subset text file to evaluate selected sequences.
 - 3D metrics: 3D-AJ, APD_3D, OA.
 
 Per-sequence scores and their mean are saved in `results/<task>/<tracker>.csv`.
+
+### Resumable VGGT 3D evaluation
+
+`vggt_3d` checkpoints each completed official query-time group under
+`results/checkpoints/vggt_3d/<sequence>/`. The group archive is written
+atomically. On restart, completed groups are loaded and skipped; the manifest
+rejects changed video/query data, cached VGGT geometry, model revision/weights,
+or tracking settings. Keep the checkpoint directory to resume, and use the
+same `--checkpoint-dir` value for every run. A Ctrl+C during a group leaves
+that unfinished group to be computed again; all previously completed groups
+remain reusable. Depth estimation is not part of this evaluation command.
+
+The canonical `juggle_5` sequence has a dedicated subset file. From the
+repository root, start or resume its evaluation with:
+
+```bash
+python -m scripts.evaluate --task 3d --tracker vggt_3d --data data/tapvid3d --subset configs/subsets/vggt_juggle_5.txt --checkpoint-dir results/checkpoints/vggt_3d_juggle_5
+```
+
+Progress reports completed query groups, elapsed time, and an estimated
+remaining time. Evaluation metrics are written when the sequence finishes.
 
 ### Validation
 
@@ -222,6 +247,43 @@ CoTracker3 DAVIS results:
 
 ADT and PStudio tests used local WorldTrack release samples whose official benchmark split membership has not been verified. DriveTrack was tested using one official minival sequence.
 
-The 3D static baseline assumes unit depth. The query-first protocol may differ from the original stored TAPVid-3D queries.
+The 3D static baseline assumes unit depth.
 
 The dependency versions were tested in the existing environment but have not yet been validated through a fresh installation.
+---
+
+## 2D baselines (Step 2, Q4)
+
+The five mandatory non-learned baselines live in `src/models/baselines/` and implement `Tracker2D`. Each class docstring explains how the method works.
+
+| Tracker | Class | Method |
+| :--- | :--- | :--- |
+| `lk` | `LKTracker` | Pyramidal Lucas-Kanade (OpenCV), frame-to-frame chaining; visibility from the forward-backward error |
+| `dino_sim` | `DinoSimilarityTracker` | Global cosine-similarity search of the query's DINOv3 feature in every frame, soft-argmax refinement |
+| `dino_proto` | `DinoPrototypeTracker` | Same search with a prototype updated by EMA on confident matches (our definition of "prototype") |
+| `lk_dino` | `LKDinoTracker` | LK step, checked with DINOv3 similarity; local DINOv3 re-localisation when LK fails |
+| `dino_cv` | `DinoConstantVelocityTracker` | Constant-velocity prediction, local DINOv3 search around it |
+
+**DINOv3:** `facebook/dinov3-vits16-pretrain-lvd1689m` (gated: accept the license on Hugging Face, then `hf auth login`). Frames are resized to multiples of 16 (DAVIS: 480×848, a 30×53 patch grid). The L2-normalised last-layer patch features are cached per video in `cache/dinov3/` (git-ignored) and shared by the four DINOv3 baselines.
+
+**Tuning:** hyper-parameters were chosen by grid search on AJ over `configs/subsets/davis_tuning.txt` (camel, cows, horsejump-high, bike-packing, india) with `python -m scripts.tune --tracker <name> --data <davis.pkl>`. **These five sequences must not be part of any evaluation subset.** `configs/subsets/davis_no_tuning.txt` lists the 25 other DAVIS sequences.
+
+**VGGT visibility (not yet tuned):** `VGGTTracker2D(visibility_rule="vis")` retains the historical default: finite `vis > 0.5`. `"vis_and_conf"` additionally requires finite `conf > 0.5`. These are two rules, not a threshold search. Once the intended inference-window policy is in place and full-length tuning videos fit, run from the project root:
+
+```bash
+data/pilot_eval_env/bin/python -m scripts.tune --tracker vggt \
+  --data data/tapvid_davis/tapvid_davis/tapvid_davis.pkl \
+  --model-python ../vggt/venv/bin/python
+```
+
+The model worker processes each query group once. Both rules use the same coordinates and official evaluator; `results/2d/tuning/vggt_grid.csv` is ranked by mean per-video AJ, preferring `vis` for an exact tie. Freeze the first row's `visibility_rule` in the tracker factory before held-out evaluation. Tuning does not automatically change evaluator defaults.
+
+| Tracker | Hyper-parameters |
+| :--- | :--- |
+| `lk` | window 21 px, 3 pyramid levels, forward-backward threshold 2 px |
+| `dino_sim` | visibility threshold 0.85, soft-argmax temperature 0.01 |
+| `dino_proto` | visibility threshold 0.85, update threshold 0.95, EMA momentum 0.02, neighbourhood 0 |
+| `lk_dino` | similarity threshold 0.85, search radius 5 patches, temperature 0.01, LK as above |
+| `dino_cv` | visibility threshold 0.75, search radius 6 patches, temperature 0.01 |
+
+For reference, over 14 DAVIS sequences the cosine similarity of the best match has a median of 0.91 for visible points and 0.81 for occluded ones. This statistic was only used to set the range of the threshold grids (0.7–0.9); the values themselves were selected on the tuning subset.

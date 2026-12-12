@@ -56,10 +56,14 @@ def main():
     p.add_argument('run_dir', type=Path)
     p.add_argument('--clip', help='Batch inventory clip key')
     p.add_argument('--mode', default='matched', help='CoTracker3 mode to compare to VGGT matched')
+    p.add_argument('--data', type=Path, default=Path(__file__).resolve().parents[1] /
+                   'data/tapvid_davis/tapvid_davis/tapvid_davis.pkl', help='Trusted source DAVIS pickle')
     args = p.parse_args()
+    jobs = selected_jobs(args.run_dir, args.clip, args.mode)
+    rgb = load_frames(args.data, jobs[0].bundle)  # paired jobs already have identical frame IDs and GT
     scores = {}
-    for name, job in zip(MODELS, selected_jobs(args.run_dir, args.clip, args.mode)):
-        scores[name] = score_prediction(job.path)
+    for name, job in zip(MODELS, jobs):
+        scores[name] = score_prediction(job.path, video=rgb)
         if scores[name] != job.scores:
             raise ValueError(f'{job.path}: official scores do not reproduce the saved CSV')
     print(json.dumps(scores, allow_nan=False))

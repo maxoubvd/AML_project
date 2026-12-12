@@ -40,6 +40,47 @@ def lift_tracks(tracks_2d, visible, depth, intrinsics) -> tracks_3d  # (T, N, 3)
 
 **Scale:** `evaluate_3d` applies one global median scale per sequence. A depth whose scale drifts over time therefore cannot be corrected and inflates the error. Report this when it happens.
 
+## VGGT temporal window experiment
+
+### Motivation
+
+VGGT processes multiple frames jointly to estimate depth, camera intrinsics and camera poses. For long videos, `VGGTDepth.estimate()` divides the sequence into overlapping temporal windows and aligns the predictions between consecutive windows.
+
+The window size may influence the quality of the estimated depth and camera poses. This experiment investigates whether increasing the number of frames processed jointly improves the quality of 3D trajectory reconstruction.
+
+### Configurations
+
+| Configuration | Window | Overlap |
+|---|---:|---:|
+| Baseline | 8 | 2 |
+| Experiment 2 | 12 | 3 |
+| Experiment 3 | 16 | 4 |
+| Experiment 4 | 24 | 6 |
+
+### Evaluation protocol
+
+For each configuration:
+
+1. Estimate depth, intrinsics and camera poses using VGGT.
+2. Project ground-truth 3D trajectories into image coordinates.
+3. Lift the resulting 2D trajectories using VGGT's estimated depth and intrinsics.
+4. Evaluate the reconstructed 3D trajectories using the existing `evaluate_3d` implementation.
+5. Measure inference runtime.
+
+Ground-truth 2D trajectories are used to isolate depth-estimation errors from 2D tracking errors. The experiment therefore measures an upper bound for a 2D-tracker-plus-depth pipeline, rather than evaluating a complete tracking system.
+
+### Results
+
+Results are recorded in `cache/depth/window_experiments/results.csv`.
+
+The comparison reports 3D-AJ, APD_3D, OA and inference runtime for each configuration.
+
+### Limitations
+
+The evaluation uses median scaling, which compensates for global sequence-level scale differences but not temporal scale drift. Runtime measurements are hardware-dependent.
+
+The experiment evaluates the effect of temporal window size on depth-based 3D reconstruction. It does not independently validate the accuracy of VGGT's camera poses.
+
 ## Why poses are needed
 
 The assignment notes that the baselines need a common reference frame. The metrics use per-frame camera coordinates, but motion models (the constant velocity of `feat/3d-tracking`) and world-frame outputs (VGGT world points) must be converted with `cam_to_world`. Provide `camera_to_world()` and `world_to_camera()` in `lifting.py`.

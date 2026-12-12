@@ -47,6 +47,7 @@ runs/
 logs/
 wandb/
 lightning_logs/
+test.py
 
 # Secrets
 .env
@@ -62,4 +63,5 @@ Thumbs.db
 .claude/settings.local.json
 CLAUDE.md
 .nvmrc
+
 

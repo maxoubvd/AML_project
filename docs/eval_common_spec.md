@@ -53,7 +53,7 @@ class Tracker3D:
     def track(self, video, queries, intrinsics) -> tuple[tracks_3d, visible]: ...
 ```
 
-Loaders return one sample per sequence: `dict(name, video, queries, gt_tracks, gt_visible[, intrinsics])`, filtered by an optional subset file. Use the **query-first** protocol (first visible frame of each GT track) for both benchmarks.
+Loaders return one sample per sequence: `dict(name, video, queries, gt_tracks, gt_visible[, intrinsics])`, filtered by an optional subset file. Use the **query-first** protocol (first visible frame of each GT track) for TAP-Vid. For TAPVid-3D, use the **official queries** stored in the file (`queries_xyt`); this was decided by the team on 2026-12-07 so that our 3D rows use the benchmark's own queries.
 
 ## Metrics
 

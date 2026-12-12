@@ -1,4 +1,4 @@
-"""Portable 2D prediction bundles. No RGB, pickle, tracker, or dataset required to rescore."""
+"""Portable 2D prediction bundles. Supply the matching clip's RGB to rescore."""
 import json
 from pathlib import Path
 
@@ -14,10 +14,13 @@ def load_prediction(path):
     return bundle
 
 
-def score_prediction(path, *, point_ids=None):
+def score_prediction(path, *, video, point_ids=None):
     """Optionally select original DAVIS point IDs (not bundle column indices)."""
     from src.evaluation.metrics import evaluate_2d
     b = load_prediction(path)
+    if video.shape != (len(b['frame_indices']), *b['image_hw'], 3):
+        raise ValueError('RGB frame count or dimensions disagree with the prediction bundle.')
+    b['video'] = video
     if point_ids is not None:
         ids = list(point_ids)
         if not ids or len(ids) != len(set(ids)) or not set(ids) <= set(b['point_ids']):
@@ -45,7 +48,7 @@ def save_prediction(path, clip, tracks, visible, settings):
                             image_hw=clip['video'].shape[1:3], pred_tracks=tracks, pred_visible=visible,
                             settings=json.dumps(dict(settings, sequence=clip['name'], window_id=clip['window_id']),
                                                 sort_keys=True, allow_nan=False))
-    reloaded = score_prediction(path)
+    reloaded = score_prediction(path, video=clip['video'])
     if scores != reloaded:
         raise RuntimeError(f'{path}: scores changed after reload: {scores} -> {reloaded}')
     return scores

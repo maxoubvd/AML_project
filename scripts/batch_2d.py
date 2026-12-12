@@ -56,7 +56,7 @@ def verify(folder, clip, identity):
                 or not np.array_equal(b['image_hw'], clip['video'].shape[1:3])
                 or any(not np.array_equal(b[k], clip[k], equal_nan=True) for k in SAMPLE_KEYS)):
             raise ValueError('saved inputs/settings differ from the requested job')
-        scores = score_prediction(path)
+        scores = score_prediction(path, video=clip['video'])
         with (folder / 'scores.csv').open(newline='') as f:
             row, = csv.DictReader(f)
         if any(float(row[k]) != value for k, value in scores.items()):
