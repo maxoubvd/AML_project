@@ -22,6 +22,10 @@ import traceback
 import uuid
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and not __package__:  # support python scripts/run_vggt.py
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.models.vggt_utils import configure_device, load_memory_efficient
 
 
 def write_json(path, value):
@@ -44,49 +48,6 @@ def sha256(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def configure_device(requested):
-    import torch
-    if requested == "cpu":
-        return torch.device("cpu"), None
-    if requested != "cuda":
-        raise ValueError("Device must be cpu or cuda.")
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA unavailable. Choose --device cpu explicitly or use a CUDA-enabled environment.")
-    return torch.device("cuda"), torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-
-
-def load_memory_efficient(model_class, checkpoint, device):
-    """No full random CPU model and no second deserialized anonymous weight copy.
-
-    VGGT's DINO constructor reads a tiny linspace schedule with .item(). Keep
-    that schedule on CPU while parameter allocations use meta. This scoped,
-    thread-local TorchFunctionMode does not patch torch globally or modify VGGT.
-    Nonpersistent normalization constants in the local VGGT checkout are real
-    CPU buffers; fail clearly if another checkout leaves unresolved meta tensors.
-    """
-    import torch
-    from torch.overrides import TorchFunctionMode
-
-    class ConstructorScalars(TorchFunctionMode):
-        def __torch_function__(self, func, types, args=(), kwargs=None):
-            kwargs = dict(kwargs or {})
-            if func is torch.linspace and "device" not in kwargs:
-                kwargs["device"] = "cpu"
-            return func(*args, **kwargs)
-
-    with torch.device("meta"), ConstructorScalars():
-        model = model_class()
-    if not all(parameter.is_meta for parameter in model.parameters()):
-        raise RuntimeError("This model did not support empty parameter initialization; refusing a memory-heavy fallback.")
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
-    model.load_state_dict(state, strict=True, assign=True)
-    del state
-    remaining = [name for name, tensor in list(model.named_parameters()) + list(model.named_buffers()) if tensor.is_meta]
-    if remaining:
-        raise RuntimeError(f"Uninitialized meta tensors in this VGGT version: {remaining}")
-    return model.to(device=device, dtype=torch.float32).eval()
 
 
 def predict_arrays(model, images_cpu, query_points_xy, device, amp_dtype):
@@ -114,7 +75,7 @@ def predict_arrays(model, images_cpu, query_points_xy, device, amp_dtype):
 
 
 def run_worker(input_file, output_dir, device_name, vggt_root, checkpoint=None):
-    from vggt_inputs import load_clip, prepare_model_inputs, save_arrays
+    from scripts.vggt_inputs import load_clip, prepare_model_inputs, save_arrays
 
     print(f"[input] Loading selected export: {input_file}", flush=True)
     clip = load_clip(input_file)
@@ -284,7 +245,7 @@ def main(argv=None):
     try:
         files = discover_inputs(args.inputs, args.input_dir)
         if args.validate_only:
-            from vggt_inputs import load_clip
+            from scripts.vggt_inputs import load_clip
             for path in files:
                 clip = load_clip(path)
                 print(f"Valid: {path.name} | {clip['frames_rgb'].shape} | {len(clip['point_ids'])} annotated points")

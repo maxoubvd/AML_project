@@ -92,6 +92,16 @@ def run_passes(frame_count, queries, track_pass, mode='matched'):
     return tracks, visible
 
 
+def track_query_suffixes(frame_count, queries, track_suffix):
+    """Give queries starting at t only frames t onward; scatter results into clip order.
+
+    ``track_suffix(start, local_queries)`` receives (t, x, y) queries with t=0.
+    TAP-Vid ignores the query frame and all earlier frames, so a query on the
+    last frame needs no model pass and pre-query entries are placeholders.
+    """
+    return run_passes(frame_count, queries, track_suffix, mode='matched')
+
+
 def track_cotracker_clip(tracker, clip, mode='matched'):
     """Run one selected CoTracker3 mode on a notebook or shared-loader sample."""
     video = clip['video']

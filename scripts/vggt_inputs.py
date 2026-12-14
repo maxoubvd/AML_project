@@ -14,6 +14,8 @@ import uuid
 import numpy as np
 from PIL import Image
 
+from src.models.vggt_utils import preprocess_frames
+
 SCHEMA_VERSION = 1
 ARRAY_KEYS = ("frames_rgb", "points_normalized", "occluded", "point_ids", "frame_indices")
 
@@ -218,29 +220,6 @@ def export_iterations(data, specs, source_path, destination):
         print(f"Exported {folder.name}/{path.name}: {len(frames)} frames, {len(clip['point_ids'])} annotated points", flush=True)
         del clip
     return paths
-
-
-def preprocess_frames(frames, preprocess):
-    """Apply VGGT's native RGB preprocessing and return its coordinate transform."""
-    h, w = frames.shape[1:3]
-    resized_w = 518
-    resized_h = round(h * (resized_w / w) / 14) * 14
-    if resized_h < 14:
-        raise ValueError("Image aspect ratio is too extreme for native VGGT preprocessing.")
-    crop_top = max(0, (resized_h - 518) // 2)
-    output_h = min(resized_h, 518)
-    with tempfile.TemporaryDirectory(prefix="vggt_selected_") as tmp:
-        paths = []
-        for i, frame in enumerate(frames):
-            path = Path(tmp) / f"{i:06}.png"
-            Image.fromarray(frame).save(path)
-            paths.append(str(path))
-        images = preprocess(paths, mode="crop")
-    if tuple(images.shape) != (len(frames), 3, output_h, resized_w):
-        raise RuntimeError("VGGT preprocessing differs from the expected crop transform; do not use mismatched annotation coordinates.")
-    transform = dict(source_hw=[h, w], resized_hw=[resized_h, resized_w], input_hw=[output_h, resized_w],
-                     crop_top=crop_top, mode="crop")
-    return images, transform
 
 
 def prepare_model_inputs(clip, preprocess):

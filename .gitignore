@@ -39,10 +39,9 @@ cache/
 features_cache/
 .huggingface/
 
-# Experiment outputs (share analysis reports, not raw inference outputs)
+# Experiment outputs
 outputs/
-/results/*
-!/results/analysis/
+results/
 runs/
 logs/
 wandb/

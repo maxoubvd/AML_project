@@ -9,6 +9,8 @@ Usage (from the repository root):
 """
 import argparse
 import importlib
+import hashlib
+import json
 import itertools
 from pathlib import Path
 import subprocess
@@ -18,6 +20,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
+from src.tracking.vggt_windows import DEFAULT_WINDOW_SIZE, validate_window_size
 from src.datasets.tapvid import load_tapvid
 from src.evaluation.metrics import evaluate_2d
 
@@ -52,27 +55,72 @@ SEARCHES = {
 TUNING_SUBSET = Path(__file__).resolve().parents[1] / 'configs/subsets/davis_tuning.txt'
 
 
-def tune_vggt(samples, model_python):
-    """Score both visibility rules on the exact same model outputs, averaging by video."""
-    from src.tracking.vggt import VISIBILITY_RULES
+VGGT_THRESHOLDS = tuple(i / 10 for i in range(1, 10))
 
-    scores = {rule: [] for rule in VISIBILITY_RULES}
-    with tempfile.TemporaryDirectory(prefix='vggt-tuning-') as tmp:
-        inputs = []
-        for i, sample in enumerate(samples):
-            path = Path(tmp) / f'{i}.npz'
-            np.savez(path, video=sample['video'], queries=sample['queries'])
-            inputs.append(path)
-        subprocess.run([model_python, '-m', 'scripts.tune_vggt_worker', *inputs], check=True)
-        for sample, path in zip(samples, inputs):
-            with np.load(path.with_suffix('.pred.npz'), allow_pickle=False) as pred:
-                tracks = pred['tracks']
-                for rule in scores:
-                    scores[rule].append(evaluate_2d(sample, tracks, pred[rule]))
-    return [dict(visibility_rule=rule, vis_threshold=0.5,
-                 conf_threshold=0.5 if rule == 'vis_and_conf' else None,
-                 **pd.DataFrame(values).mean(skipna=False).to_dict())
-            for rule, values in scores.items()]
+
+def _sample_digest(sample):
+    digest = hashlib.sha256()
+    for key in ('video', 'queries', 'gt_tracks', 'gt_visible'):
+        a = np.ascontiguousarray(sample[key])
+        digest.update(repr((key, a.shape, a.dtype.str)).encode())
+        digest.update(memoryview(a).cast('B'))
+    return digest.hexdigest()
+
+
+def _file_digest(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def tune_vggt(samples, model_python, cache, *, reuse=False, window_size=DEFAULT_WINDOW_SIZE,
+              thresholds=VGGT_THRESHOLDS):
+    """Infer once; publish only a complete cache. Explicit reuse never launches a worker."""
+    from src.tracking.vggt import VISIBILITY_RULES, visibility_mask
+
+    window_size = validate_window_size(window_size)
+    if window_size is None or not thresholds or not all(np.isfinite(t) and 0 <= t <= 1 for t in thresholds):
+        raise ValueError('Expected a finite window size and thresholds in [0,1]')
+    cache = Path(cache)
+    names = [s['name'] for s in samples]
+    if not names or len(set(names)) != len(names):
+        raise ValueError('Expected distinct tuning videos')
+    inputs_id = dict(schema=1, window_size=window_size, bidirectional=False,
+                     samples=[(dict(name=s['name'], sha256=_sample_digest(s))) for s in samples])
+    if not reuse:
+        if cache.exists():
+            raise FileExistsError(f'{cache} exists; use --reuse-raw to rescore it, or a fresh --raw-cache')
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache.parent, prefix='.vggt-tuning-') as tmp:
+            staged = Path(tmp) / 'outputs'; staged.mkdir()
+            paths = [Path(tmp) / f'{i}.npz' for i in range(len(samples))]
+            for path, s in zip(paths, samples):
+                np.savez(path, video=s['video'], queries=s['queries'])
+            subprocess.run([model_python, '-m', 'scripts.tune_vggt_worker', '--output', staged,
+                            '--window-size', str(window_size), *paths], check=True)
+            files = [p.name for p in paths] + ['model.json']
+            receipt = dict(inputs=inputs_id, files={f: _file_digest(staged / f) for f in files})
+            (staged / 'manifest.json').write_text(json.dumps(receipt, indent=2) + '\n')
+            staged.rename(cache)
+    receipt = json.loads((cache / 'manifest.json').read_text())
+    files = ['model.json', *(f'{i}.npz' for i in range(len(samples)))]
+    if receipt['inputs'] != inputs_id or any(_file_digest(cache / f) != receipt['files'][f] for f in files):
+        raise ValueError('Raw cache does not match these DAVIS inputs/window size, or its files have changed.')
+    model = json.loads((cache / 'model.json').read_text())
+    if model['window_size'] != window_size or model['bidirectional']:
+        raise ValueError('Unexpected inference policy in raw cache')
+    # Stable AJ sorting later prefers vis on a tie, then the threshold closest to 0.5.
+    candidates = itertools.product(VISIBILITY_RULES, sorted(set(thresholds), key=lambda t: (abs(t-.5), t)))
+    scores = {candidate: [] for candidate in candidates}
+    for i, sample in enumerate(samples):
+        with np.load(cache / f'{i}.npz', allow_pickle=False) as pred:
+            tracks, vis, conf = (pred[k] for k in ('tracks', 'vis', 'conf'))
+        if tracks.shape != sample['gt_tracks'].shape or vis.shape != tracks.shape[:2] or conf.shape != vis.shape:
+            raise ValueError(f'Raw output shape mismatch for {names[i]}')
+        for (rule, tau), values in scores.items():
+            values.append(evaluate_2d(sample, tracks, visibility_mask(vis, conf, rule, tau)))
+    return [dict(visibility_rule=rule, visibility_threshold=tau, window_size=window_size,
+                 raw_cache=str(cache), checkpoint_sha256=model['checkpoint_sha256'],
+                 **pd.DataFrame(values).mean(skipna=False).to_dict()) for (rule, tau), values in scores.items()]
 
 
 def main():
@@ -81,18 +129,25 @@ def main():
     parser.add_argument("--data", required=True)
     parser.add_argument("--subset", default="configs/subsets/davis_tuning.txt")
     parser.add_argument('--model-python', help='VGGT model environment; default: current Python')
+    parser.add_argument('--raw-cache', type=Path, help='VGGT raw-output cache directory')
+    parser.add_argument('--reuse-raw', action='store_true', help='Only rescore existing verified VGGT outputs')
+    parser.add_argument('--vggt-window-size', type=int, help='Inference window for tuning; default: registry setting')
+    parser.add_argument('--thresholds', type=float, nargs='+', help='VGGT thresholds; default: 0.1 through 0.9')
     args = parser.parse_args()
 
     if args.tracker == 'vggt':
         if sorted(Path(args.subset).read_text().split()) != sorted(TUNING_SUBSET.read_text().split()):
             parser.error('VGGT visibility tuning requires the five sequences in davis_tuning.txt')
         samples = list(load_tapvid(args.data, args.subset))
-        rows = tune_vggt(samples, args.model_python or sys.executable)
+        w = DEFAULT_WINDOW_SIZE if args.vggt_window_size is None else args.vggt_window_size
+        cache = args.raw_cache or Path('results/2d/tuning') / f'vggt_raw_w{w}'
+        rows = tune_vggt(samples, args.model_python or sys.executable, cache, reuse=args.reuse_raw,
+                         window_size=w, thresholds=args.thresholds or VGGT_THRESHOLDS)
         if not all(np.isfinite(row['AJ']) for row in rows):
             raise ValueError('Nonfinite tuning AJ; cannot select a visibility rule.')
     else:
-        if args.model_python:
-            parser.error('--model-python is only supported for VGGT')
+        if args.model_python or args.raw_cache or args.reuse_raw or args.vggt_window_size is not None or args.thresholds:
+            parser.error('Model-worker, raw-cache, window and threshold options are only supported for VGGT')
         module, cls_name, grid = SEARCHES[args.tracker]
         cls = getattr(importlib.import_module(module), cls_name)
         samples = list(load_tapvid(args.data, args.subset))

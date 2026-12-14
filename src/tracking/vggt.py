@@ -1,51 +1,67 @@
 """Stock VGGT tracking behind the shared TAP-Vid 2D interface."""
 from contextlib import nullcontext
+import os
 from pathlib import Path
-import sys
 
 import numpy as np
 
-from scripts.run_vggt import configure_device, load_memory_efficient
-from scripts.vggt_inputs import preprocess_frames
-from src.tracking.base import Tracker2D, track_query_suffixes
+from src.models.vggt_utils import configure_device, load_memory_efficient, preprocess_frames
+from src.models.vggt_setup import load_vggt_module
+from src.tracking.base import Tracker2D
+from src.tracking.vggt_windows import DEFAULT_WINDOW_SIZE, validate_window_size
 
 
-VISIBILITY_RULES = ('vis', 'vis_and_conf')
+VISIBILITY_RULES = ('vis', 'vis_times_conf')
+# Best mean AJ on davis_tuning.txt at DEFAULT_WINDOW_SIZE=20.
+DEFAULT_VISIBILITY_RULE = 'vis_times_conf'
+DEFAULT_THRESHOLD = 0.1
 
 
-def visibility_mask(vis, conf, rule):
-    """Fixed probability cutoffs. Only the choice of rule is tuned."""
+def validate_visibility_threshold(value):
+    if not np.isfinite(value) or not 0 <= value <= 1:
+        raise ValueError('Visibility threshold must be finite and in [0, 1].')
+    return float(value)
+
+
+def visibility_mask(vis, conf, rule, threshold=DEFAULT_THRESHOLD):
+    """Apply a strict threshold to the raw visibility or the product of both scores."""
     if rule not in VISIBILITY_RULES:
         raise ValueError(f'Unknown VGGT visibility rule {rule!r}; choose from {VISIBILITY_RULES}')
-    mask = np.isfinite(vis) & (vis > 0.5)
-    if rule == 'vis_and_conf':
-        mask &= np.isfinite(conf) & (conf > 0.5)
-    return mask
+    threshold = validate_visibility_threshold(threshold)
+    if rule == 'vis':
+        return np.isfinite(vis) & (vis > threshold)
+    with np.errstate(invalid='ignore', over='ignore'):
+        product = vis * conf
+    return np.isfinite(product) & (product > threshold)
 
 
 class VGGTTracker2D(Tracker2D):
     name = "vggt"
 
-    def __init__(self, device="cuda", vggt_root=None, checkpoint=None, visibility_rule='vis'):
+    bidirectional = False
+    visibility_threshold = DEFAULT_THRESHOLD
+
+    def __init__(self, device="cuda", vggt_root=None, checkpoint=None, visibility_rule=DEFAULT_VISIBILITY_RULE,
+                 window_size=DEFAULT_WINDOW_SIZE, *, bidirectional=False, visibility_threshold=DEFAULT_THRESHOLD):
+        self.bidirectional = bidirectional
+        self.visibility_threshold = validate_visibility_threshold(visibility_threshold)
+        self.window_size = validate_window_size(window_size)
         if visibility_rule not in VISIBILITY_RULES:
             raise ValueError(f'Unknown VGGT visibility rule {visibility_rule!r}; choose from {VISIBILITY_RULES}')
         self.visibility_rule = visibility_rule
-        checkout = Path(vggt_root) if vggt_root is not None else Path(__file__).resolve().parents[3] / "vggt"
-        checkout = checkout.expanduser().resolve()
-        if not (checkout / "vggt/models/vggt.py").is_file():
-            raise FileNotFoundError(f"VGGT checkout missing at {checkout}; use --vggt-root PATH.")
-        sys.path.insert(0, str(checkout))
+        model_module = load_vggt_module(vggt_root if vggt_root is not None else os.getenv('VGGT_ROOT'))
+        self.model_file = Path(model_module.__file__).resolve()
 
         import torch
-        from vggt.models.vggt import VGGT
         from vggt.utils.load_fn import load_and_preprocess_images
 
         self.device, self.amp_dtype = configure_device(device)
-        default_checkpoint = Path(torch.hub.get_dir()) / "checkpoints/model.pt"
-        self.checkpoint = (Path(checkpoint).expanduser() if checkpoint is not None else default_checkpoint).resolve()
+        if checkpoint is None:
+            checkpoint = os.getenv('VGGT_CHECKPOINT') or Path(torch.hub.get_dir()) / 'checkpoints/model.pt'
+        self.checkpoint = Path(checkpoint).expanduser().resolve()
         if not self.checkpoint.is_file():
-            raise FileNotFoundError(f"Cached VGGT checkpoint missing at {self.checkpoint}; use --checkpoint PATH.")
-        self._model_class = VGGT
+            raise FileNotFoundError(f'VGGT weights missing at {self.checkpoint}; set VGGT_CHECKPOINT or pass checkpoint=PATH.')
+        self._model_class = model_module.VGGT
         self._preprocess = load_and_preprocess_images
         self._model = None
 
@@ -63,16 +79,40 @@ class VGGTTracker2D(Tracker2D):
             conf = result['conf'][0].float().cpu().numpy()
         return tracks, vis, conf
 
+    def _infer_suffix(self, images, query_xy, *, reverse=False):
+        """Outputs are in traversal order. Slice in blocks, even when going backwards."""
+        order = range(len(images) - 1, -1, -1) if reverse else range(len(images))
+        w = self.window_size
+        if w is None or len(images) <= w:
+            return self._infer(images[list(order)] if reverse else images, query_xy)
+
+        parts = []
+        for start in range(1, len(images), w - 1):
+            stop = min(start + w - 1, len(images))
+            # Index on CPU; only this block is transferred to the GPU by _infer.
+            output = self._infer(images[[order[0], *order[start:stop]]], query_xy)
+            # Keep the query-frame output once. Never propagate a prediction or
+            # overwrite a target with a later block's reference-frame output.
+            parts.append(output if start == 1 else tuple(arr[1:] for arr in output))
+        return tuple(np.concatenate(chunks, axis=0) for chunks in zip(*parts))
+
     def track(self, video, queries):
         """Use each point's own reference frame and return original-image pixel tracks."""
-        tracks, masks = self._track_rules(video, queries, (self.visibility_rule,))
-        return tracks, masks[self.visibility_rule]
+        tracks, vis, conf = self.track_raw(video, queries)
+        return tracks, visibility_mask(vis, conf, self.visibility_rule, self.visibility_threshold)
 
     def track_visibility_candidates(self, video, queries):
-        """Return identical positions and both candidate masks using one inference per suffix."""
-        return self._track_rules(video, queries, VISIBILITY_RULES)
+        """Return identical positions and both candidate masks using one inference per block."""
+        tracks, vis, conf = self.track_raw(video, queries)
+        return tracks, {r: visibility_mask(vis, conf, r, self.visibility_threshold) for r in VISIBILITY_RULES}
 
-    def _track_rules(self, video, queries, rules):
+    def track_raw(self, video, queries):
+        """Return chronological tracks (T,N,2), raw vis and conf (T,N).
+
+        In forward-only mode pre-query scores are NaN (unobserved). If a query
+        has no targets, its known anchor is returned with unit scores. When both
+        directions run, only the forward call supplies the shared anchor output.
+        """
         images, transform = preprocess_frames(video, self._preprocess)
         source_h, source_w = transform["source_hw"]
         resized_h, resized_w = transform["resized_hw"]
@@ -80,29 +120,35 @@ class VGGTTracker2D(Tracker2D):
         scale = np.array([resized_w / source_w, resized_h / source_h])
         offset = np.array([0, transform["crop_top"]])
         queries = np.asarray(queries)
-        if queries.ndim != 2 or queries.shape[1] != 3:
-            raise ValueError("Queries must have shape (N, 3) with rows (frame, x, y).")
+        if queries.ndim != 2 or queries.shape[1] != 3 or not np.isfinite(queries).all():
+            raise ValueError('Expected finite (frame, x, y) query rows.')
+        times = queries[:, 0].astype(int)
+        if np.any((times != queries[:, 0]) | (times < 0) | (times >= len(video))):
+            raise ValueError('Query times must be integer indices inside the clip.')
         xy = queries[:, 1:] * scale - offset
         outside = ~((xy >= 0) & (xy < [input_w, input_h])).all(axis=1)
         if np.any(outside):
             ids = np.flatnonzero(outside).tolist()
             raise ValueError(f"VGGT crop excludes query rows {ids}. Choose a window with in-crop queries; none were silently dropped.")
 
-        # The shared helper handles point order, including late and last-frame queries.
-        # For tuning, replay only its CPU scatter step, never the model inference.
-        cache = {}
-        masks = {}
-        for rule in rules:
-            def track_suffix(start, local_queries):
-                if start in cache:
-                    positions, vis, conf = cache.pop(start)
-                else:
-                    query_xy = local_queries[:, 1:] * scale - offset
-                    tracks, vis, conf = self._infer(images[start:], query_xy)
-                    positions = (tracks + offset) / scale
-                    if rule != rules[-1]:
-                        cache[start] = positions, vis, conf
-                return positions, visibility_mask(vis, conf, rule)
-
-            positions, masks[rule] = track_query_suffixes(len(video), queries, track_suffix)
-        return positions, masks
+        shape = len(video), len(times)
+        tracks = np.zeros((*shape, 2), dtype=np.float32)
+        vis = np.full(shape, np.nan, dtype=np.float32)
+        conf = np.full_like(vis, np.nan)
+        for t in np.unique(times):
+            cols = np.flatnonzero(times == t)
+            forward = t + 1 < len(video)
+            if forward:
+                pos, v, c = self._infer_suffix(images[t:], xy[cols])
+                tracks[t:, cols] = (pos + offset) / scale
+                vis[t:, cols], conf[t:, cols] = v, c
+            if self.bidirectional and t > 0:
+                pos, v, c = self._infer_suffix(images[:t + 1], xy[cols], reverse=True)
+                # Drop the duplicate query frame iff a forward pass supplied it.
+                stop = t if forward else t + 1
+                tracks[:stop, cols] = (pos[::-1][:stop] + offset) / scale
+                vis[:stop, cols], conf[:stop, cols] = v[::-1][:stop], c[::-1][:stop]
+            elif not forward:
+                tracks[t, cols] = queries[cols, 1:]
+                vis[t, cols] = conf[t, cols] = 1.
+        return tracks, vis, conf

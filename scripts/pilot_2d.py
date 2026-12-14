@@ -19,13 +19,23 @@ import tempfile
 
 import numpy as np
 
+from src.tracking.vggt import DEFAULT_THRESHOLD, DEFAULT_VISIBILITY_RULE, VISIBILITY_RULES, validate_visibility_threshold
+from src.tracking.vggt_windows import DEFAULT_WINDOW_SIZE, parse_window_size
 
 ROOT = Path(__file__).resolve().parents[1]
 CO_REV = '82e02e8029753ad4ef13cf06be7f4fc5facdda4d'
 CO_HASH = '2670d4562ed69326dda775a26e54883925cd11b6fc9b24cb7aa9f8078bce7834'
 
 
-def worker(tracker_name, device, tmp, mode='matched'):
+def add_vggt_options(parser):
+    parser.add_argument('--vggt-window-size', type=parse_window_size, default=DEFAULT_WINDOW_SIZE,
+                        help='Max frames per VGGT call including the anchor; full for historical runs')
+    parser.add_argument('--vggt-visibility-rule', choices=VISIBILITY_RULES, default=DEFAULT_VISIBILITY_RULE)
+    parser.add_argument('--vggt-visibility-threshold', type=lambda s: validate_visibility_threshold(float(s)),
+                        default=DEFAULT_THRESHOLD)
+
+
+def worker(tracker_name, device, tmp, mode, window_size, visibility_rule, visibility_threshold):
     import torch
     from scripts.run_vggt import git_revision, sha256
     from src.tracking.comparison import track_cotracker_clip
@@ -41,9 +51,14 @@ def worker(tracker_name, device, tmp, mode='matched'):
         settings['gpu'] = torch.cuda.get_device_name()
     if tracker_name == 'vggt':
         from src.tracking.vggt import VGGTTracker2D
-        tracker = VGGTTracker2D(device)
-        settings.update(model_revision=git_revision(ROOT.parent / 'vggt'), checkpoint=tracker.checkpoint.name,
-                        checkpoint_sha256=sha256(tracker.checkpoint), amp_dtype=str(tracker.amp_dtype), vis_threshold=0.5)
+        tracker = VGGTTracker2D(device, window_size=window_size, visibility_rule=visibility_rule,
+                                visibility_threshold=visibility_threshold)
+        code_root = tracker.model_file.parents[2]
+        settings.update(model_revision=git_revision(code_root) if (code_root / '.git').exists() else 'unknown',
+                        model_file=str(tracker.model_file), checkpoint=tracker.checkpoint.name,
+                        window_size=tracker.window_size, visibility_rule=tracker.visibility_rule,
+                        checkpoint_sha256=sha256(tracker.checkpoint), amp_dtype=str(tracker.amp_dtype),
+                        vis_threshold=tracker.visibility_threshold, bidirectional=tracker.bidirectional)
         tracks, visible = tracker.track(clip['video'], clip['queries'])
     else:
         from src.tracking.cotracker import CoTracker3
@@ -59,10 +74,12 @@ def worker(tracker_name, device, tmp, mode='matched'):
     np.savez(tmp / 'output.npz', tracks=tracks, visible=visible, settings=json.dumps(settings))
 
 
-def invoke_worker(name, mode, device, model_python, stage, child_env):
+def invoke_worker(name, mode, device, model_python, stage, child_env, *, window_size=DEFAULT_WINDOW_SIZE,
+                  visibility_rule=DEFAULT_VISIBILITY_RULE, visibility_threshold=DEFAULT_THRESHOLD):
     """Blocking call; the model process exits before arrays are returned to the evaluator."""
     subprocess.run([str(Path(model_python).absolute()), '-m', 'scripts.pilot_2d', '_worker',
-                    name, device, str(stage), mode], check=True, cwd=ROOT, env=child_env)
+                    name, device, str(stage), mode, 'full' if window_size is None else str(window_size),
+                    visibility_rule, str(visibility_threshold)], check=True, cwd=ROOT, env=child_env)
     with np.load(stage / 'output.npz', allow_pickle=False) as raw:
         return raw['tracks'], raw['visible'], json.loads(raw['settings'].item())
 
@@ -70,6 +87,7 @@ def invoke_worker(name, mode, device, model_python, stage, child_env):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output', type=Path, help='Fresh prediction directory (required for inference)')
+    add_vggt_options(p)
     p.add_argument('--selection', type=Path, help='Frozen sample_davis clip; never opens the DAVIS archive')
     p.add_argument('--check-only', action='store_true', help='Verify inputs and GT scoring without inference or writes')
     p.add_argument('--model-python', type=Path, default=ROOT.parent / 'vggt/venv/bin/python')
@@ -126,7 +144,10 @@ def main():
         tmp = Path(stage)
         np.savez(tmp / 'input.npz', video=clip['video'], queries=clip['queries'])
         for name in args.trackers:
-            tracks, visible, settings = invoke_worker(name, 'matched', args.device, args.model_python, tmp, child_env)
+            tracks, visible, settings = invoke_worker(
+                name, 'matched', args.device, args.model_python, tmp, child_env,
+                window_size=args.vggt_window_size, visibility_rule=args.vggt_visibility_rule,
+                visibility_threshold=args.vggt_visibility_threshold)
             sampling = clip['sampling']
             settings.update(sampling=sampling, query_points=sampling['query_points'], max_points=sampling['max_points'])
             scores = save_prediction(out / f'{name}.npz', clip, tracks, visible, settings)
@@ -139,6 +160,7 @@ def main():
 
 if __name__ == '__main__':
     if sys.argv[1:2] == ['_worker']:
-        worker(sys.argv[2], sys.argv[3], Path(sys.argv[4]), *sys.argv[5:])
+        worker(sys.argv[2], sys.argv[3], Path(sys.argv[4]), sys.argv[5], parse_window_size(sys.argv[6]),
+               sys.argv[7], float(sys.argv[8]))
     else:
         main()

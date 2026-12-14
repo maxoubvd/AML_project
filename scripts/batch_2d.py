@@ -17,7 +17,7 @@ import tempfile
 
 import numpy as np
 
-from scripts.pilot_2d import ROOT, invoke_worker
+from scripts.pilot_2d import ROOT, add_vggt_options, invoke_worker
 from scripts.run_vggt import sha256
 from src.datasets.selection import load_selection
 from src.evaluation.predictions import SAMPLE_KEYS, load_prediction, save_prediction, score_prediction
@@ -43,7 +43,12 @@ def verify(folder, clip, identity):
     """Reject partial, unrelated, or damaged jobs. Never repair by overwriting."""
     try:
         receipt = json.loads((folder / 'complete.json').read_text())
-        if receipt['identity'] != identity:
+        stored = receipt['identity']
+        if stored.get('tracker') == 'vggt':
+            stored.setdefault('window_size', None)  # Legacy jobs always used full suffixes.
+            stored.setdefault('visibility_rule', 'vis')
+            stored.setdefault('vis_threshold', 0.5)
+        if stored != identity:
             raise ValueError('selection, device, model, mode or schema differs')
         for file in ('predictions.npz', 'scores.csv'):
             if sha256(folder / file) != receipt['sha256'][file]:
@@ -52,6 +57,9 @@ def verify(folder, clip, identity):
         b = load_prediction(path)
         s = b['settings']
         if (any(s[k] != identity[k] for k in ('selection_sha256', 'device', 'tracker', 'mode'))
+                or (s['tracker'] == 'vggt' and (s.get('window_size') != identity['window_size']
+                    or s.get('visibility_rule', 'vis') != identity['visibility_rule']
+                    or s.get('vis_threshold', 0.5) != identity['vis_threshold']))
                 or s['window_id'] != clip['window_id'] or s['sampling'] != clip['sampling']
                 or not np.array_equal(b['image_hw'], clip['video'].shape[1:3])
                 or any(not np.array_equal(b[k], clip[k], equal_nan=True) for k in SAMPLE_KEYS)):
@@ -71,6 +79,9 @@ def publish(folder, clip, identity, result, reused):
     if settings['tracker'] != identity['tracker'] or settings['device'] != identity['device'] or (
             settings['mode'] != (reused or identity['mode'])):
         raise ValueError('Worker or reused prediction does not match the requested tracker/device/mode.')
+    if identity['tracker'] == 'vggt' and any(settings[k] != identity[k] for k in
+                                              ('window_size', 'visibility_rule', 'vis_threshold')):
+        raise ValueError('Worker VGGT inference settings differ from requested job.')
     sampling = clip['sampling']
     settings = dict(settings, selection_sha256=identity['selection_sha256'], mode=identity['mode'],
                     sampling=sampling, query_points=sampling['query_points'],
@@ -106,7 +117,11 @@ def process_clip(path, args, child_env):
             modes = ['matched'] if tracker == 'vggt' else args.cotracker_modes
             known = {}
             def identity(mode):
-                return dict(schema=1, tracker=tracker, mode=mode, device=args.device, selection_sha256=digest)
+                ident = dict(schema=1, tracker=tracker, mode=mode, device=args.device, selection_sha256=digest)
+                if tracker == 'vggt':
+                    ident.update(window_size=args.vggt_window_size, visibility_rule=args.vggt_visibility_rule,
+                                 vis_threshold=args.vggt_visibility_threshold)
+                return ident
             # Inspect existing equivalent modes even if not requested on this invocation.
             signatures = {m: pass_signature(clip, m) for m in modes}
             verified = set()
@@ -130,7 +145,10 @@ def process_clip(path, args, child_env):
                             folder.mkdir(parents=True, exist_ok=True)
                             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=folder, prefix='.pending-')))
                             np.savez(stage / 'input.npz', video=clip['video'], queries=clip['queries'])
-                        result = invoke_worker(tracker, mode, args.device, args.model_python, stage, child_env)
+                        result = invoke_worker(
+                            tracker, mode, args.device, args.model_python, stage, child_env,
+                            window_size=args.vggt_window_size, visibility_rule=args.vggt_visibility_rule,
+                            visibility_threshold=args.vggt_visibility_threshold)
                     publish(dest, clip, identity(mode), result, source)
                 known.setdefault(key, mode)
 
@@ -143,6 +161,7 @@ def main():
     p.add_argument('--cotracker-modes', nargs='+', choices=MODES, help='Default: matched')
     p.add_argument('--device', choices=['cpu', 'cuda'], default='cuda')
     p.add_argument('--model-python', type=Path, default=ROOT.parent / 'vggt/venv/bin/python')
+    add_vggt_options(p)
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args()
     if args.cotracker_modes and 'cotracker3' not in args.trackers:
