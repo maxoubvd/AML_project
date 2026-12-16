@@ -5,8 +5,10 @@ from src.tracking.base import Tracker2D
 class CoTracker3(Tracker2D):
     name = "cotracker3"
 
-    def __init__(self):
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+    def __init__(self, device=None):
+        self.device = device or (
+            "cuda" if torch.cuda.is_available() else "cpu"
+        )
 
         self.model = torch.hub.load(
             "facebookresearch/co-tracker",
