@@ -277,3 +277,27 @@ The five mandatory non-learned baselines live in `src/models/baselines/` and imp
 | `dino_cv` | visibility threshold 0.75, search radius 6 patches, temperature 0.01 |
 
 For reference, over 14 DAVIS sequences the cosine similarity of the best match has a median of 0.91 for visible points and 0.81 for occluded ones. This statistic was only used to set the range of the threshold grids (0.7–0.9); the values themselves were selected on the tuning subset.
+
+## 3D depth-lifted baselines (Step 3, Q8)
+
+The five 2D-tracker-plus-depth baselines are registered as `lk_depth`,
+`dino_sim_depth`, `dino_cv_3d`, `lk_dino_depth`, and `cotracker3_depth`.
+They share cached VGGT depth, intrinsics, and camera poses under
+`cache/depth/vggt/<sequence>.npz`. The four `Lifted3D` methods reuse their
+existing 2D trackers and lift each frame independently into that frame's camera
+coordinates. Official queries at nonzero frame times are tracked forward and
+backward. `dino_cv_3d` instead predicts constant velocity in world coordinates,
+projects that prediction into the target camera for local DINOv3 matching, and
+returns the matched/lifted points in per-frame camera coordinates.
+For Q9 world-coordinate plots, call `track_sample_world(sample)` on these
+sample-aware trackers; it returns world-frame trajectories and visibility.
+`track_sample(sample)` is still the evaluator method and remains in camera
+coordinates. The official `juggle_5` queries include five y-coordinates
+outside the 360-pixel image; they are preserved unchanged for evaluation.
+
+Estimate any missing VGGT cache before evaluating; the evaluation wrapper will
+also create it on first use:
+
+```bash
+python -m scripts.evaluate --task 3d --tracker lk_depth --data data/tapvid3d --subset configs/subsets/tapvid3d_test.txt
+```

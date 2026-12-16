@@ -67,6 +67,49 @@ def _vggt_3d(checkpoint_dir):
     return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
 
 
+def _lifted_3d(tracker_name):
+    from src.models.depth.vggt_depth import VGGTDepth
+    from src.tracking.lifted import Lifted3D
+
+    if tracker_name == "lk_depth":
+        from src.models.baselines.lk import LKTracker
+        tracker = LKTracker()
+    elif tracker_name == "dino_sim_depth":
+        from src.models.baselines.dino_similarity import DinoSimilarityTracker
+        tracker = DinoSimilarityTracker()
+    elif tracker_name == "lk_dino_depth":
+        from src.models.baselines.lk_dino import LKDinoTracker
+        tracker = LKDinoTracker()
+    elif tracker_name == "cotracker3_depth":
+        from src.tracking.cotracker import CoTracker3
+        tracker = CoTracker3()
+    else:
+        raise ValueError(f"Unknown lifted 3D tracker: {tracker_name}")
+
+    return Lifted3D(tracker, VGGTDepth())
+
+
+def _lk_depth():
+    return _lifted_3d("lk_depth")
+
+
+def _dino_sim_depth():
+    return _lifted_3d("dino_sim_depth")
+
+
+def _lk_dino_depth():
+    return _lifted_3d("lk_dino_depth")
+
+
+def _cotracker3_depth():
+    return _lifted_3d("cotracker3_depth")
+
+
+def _dino_cv_3d():
+    from src.tracking.dino_cv_3d import DinoConstantVelocity3DTracker
+    return DinoConstantVelocity3DTracker()
+
+
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
 # dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
 # To add a tracker, add one line here. A tracker that needs the whole
@@ -89,6 +132,11 @@ TRACKERS = {
         "vggt_gt2d": _vggt_gt2d,
         "depth_anything_gt2d": _depth_anything_gt2d,
         "vggt_3d": _vggt_3d,
+        "lk_depth": _lk_depth,
+        "dino_sim_depth": _dino_sim_depth,
+        "dino_cv_3d": _dino_cv_3d,
+        "lk_dino_depth": _lk_dino_depth,
+        "cotracker3_depth": _cotracker3_depth,
     },
 }
 
