@@ -10,7 +10,8 @@ decodes them and trains the parameters chosen by ``--mode`` (see
   two heads (1.39 M parameters at rank 8, 2.79 M at rank 16).
 
 Loss: L1 on the normalised 2D position (where the target is in the image) plus
-``--vis-weight`` x BCE on visibility. AdamW, linear warm-up then cosine decay,
+``--vis-weight`` x BCE on visibility. AdamW (``--lr`` for the LoRA factors,
+a much smaller ``--head-lr`` for the linear heads), linear warm-up then cosine decay,
 fp16 autocast with gradient scaling, gradient clipping. The model stays in eval
 mode (no dropout), so the frozen parts compute what they compute at test time.
 
@@ -36,7 +37,8 @@ import numpy as np
 import torch
 
 from src.datasets.kubric import KubricMemoryClips
-from src.models.d4rt_finetune import loss_2d, make_trainable, query_dict, sample_queries, save_finetuned
+from src.models.d4rt_finetune import (TRAINED_HEADS, loss_2d, make_trainable, query_dict, sample_queries,
+                                      save_finetuned)
 from src.models.d4rt_inprocess import load_d4rt
 
 THRESHOLDS_PX = (1, 2, 4, 8, 16)
@@ -124,7 +126,9 @@ def main():
     p.add_argument("--steps", type=int, default=3000)
     p.add_argument("--batch-clips", type=int, default=4)
     p.add_argument("--queries", type=int, default=512, help="queries per clip")
-    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--lr", type=float, default=1e-4, help="peak learning rate of the LoRA factors")
+    p.add_argument("--head-lr", type=float, default=2e-6,
+                   help="peak learning rate of the 2D and visibility heads")
     p.add_argument("--final-lr-ratio", type=float, default=0.1)
     p.add_argument("--warmup", type=int, default=100)
     p.add_argument("--weight-decay", type=float, default=0.0)
@@ -152,7 +156,21 @@ def main():
     model = load_d4rt(device=device, with_encoder=False)
     params = make_trainable(model, args.mode, rank=args.rank, alpha=alpha)
     print(f"mode {args.mode}, rank {args.rank}: {sum(p.numel() for p in params):,} trained parameters", flush=True)
-    optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=args.weight_decay)
+    # The heads are linear maps from 1280 features to the output: one Adam step of
+    # size lr on every weight can move the prediction by up to ~lr * 1280 (in
+    # normalised units, where one pixel is 1/255), so they get their own rate.
+    head_lr = args.head_lr
+    trained = {id(t) for t in params}
+    head_params = [t for name, t in model.named_parameters()
+                   if id(t) in trained and any(h in name for h in TRAINED_HEADS)]
+    head_ids = {id(t) for t in head_params}
+    groups = [{"params": head_params, "scale": head_lr / args.lr}]
+    others = [t for t in params if id(t) not in head_ids]
+    if others:
+        groups.append({"params": others, "scale": 1.0})
+    optimizer = torch.optim.AdamW(groups, lr=args.lr, weight_decay=args.weight_decay)
+    print(f"lr {args.lr:.1e} (LoRA), {head_lr:.1e} (heads: {sum(t.numel() for t in head_params):,} parameters)",
+          flush=True)
     scaler = torch.amp.GradScaler("cuda")
 
     log_path = args.out.with_suffix(".csv")
@@ -180,7 +198,7 @@ def main():
     for step in range(1, args.steps + 1):
         lr = learning_rate(step - 1, args)
         for group in optimizer.param_groups:
-            group["lr"] = lr
+            group["lr"] = lr * group["scale"]
         batch = to_batch(next(stream), args.queries, rng, device)
         out = decode(model, batch)
         loss, parts = loss_2d(out, batch, args.vis_weight)
