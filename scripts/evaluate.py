@@ -156,6 +156,12 @@ def main():
         help="Evaluate saved raw 3D predictions without inference"
     )
     parser.add_argument("--output", default=None)
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="Write each sequence's scores to <output>.partial.csv as soon as they are "
+             "computed and skip the sequences already there, so a long run can be "
+             "stopped and restarted"
+    )
     args = parser.parse_args()
 
     if args.tracker != "gt" and args.tracker not in TRACKERS[args.task]:
@@ -179,8 +185,20 @@ def main():
     else:
         tracker = TRACKERS[args.task][args.tracker]()
 
+    # Keep subset-specific filenames and distinguish cached evaluations.
+    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
+    if args.predictions_dir:
+        stem += "_saved"
+    output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_suffix(".partial.csv")
+
     results = []
     seen = set()
+    if args.resume and partial.exists():
+        results = pd.read_csv(partial).to_dict("records")
+        print(f"Resuming: {len(results)} sequences already in {partial}")
+    done = {row["name"] for row in results}
 
     # Evaluate each sequence
     for sample in samples:
@@ -189,6 +207,8 @@ def main():
         if name in seen:
             raise ValueError(f"Duplicate sequence: {name}")
         seen.add(name)
+        if name in done:
+            continue
 
         if args.predictions_dir:
             tracks, visible = load_saved_predictions(sample, args.predictions_dir)
@@ -213,7 +233,9 @@ def main():
 
         scores = evaluate(sample, tracks, visible)
         results.append({"name": sample["name"], **scores})
-        print(sample["name"], scores)
+        print(sample["name"], scores, flush=True)
+        if args.resume:
+            pd.DataFrame(results).to_csv(partial, index=False)
 
     if not results:
         raise ValueError("No sequences found")
@@ -228,13 +250,9 @@ def main():
     mean = df.mean(numeric_only=True)
     df.loc[len(df)] = {"name": "mean", **mean.to_dict()}
 
-    # Keep subset-specific filenames and distinguish cached evaluations.
-    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
-    if args.predictions_dir:
-        stem += "_saved"
-    output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
-    output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(output, index=False)
+    if args.resume and partial.exists():
+        partial.unlink()
     print(mean)
     print(f"Saved: {output}")
 
