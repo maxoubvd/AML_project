@@ -40,3 +40,24 @@ class KubricClips:
                 "uv": data["uv"],
                 "visible": data["visible"],
             }
+
+
+class KubricMemoryClips(KubricClips):
+    """Kubric clips paired with their cached D4RT encoder output.
+
+    ``memory`` is the (tokens, dim) fp16 array written by
+    ``scripts/cache_d4rt_memory.py`` under ``<cache>/<split>/<clip>.npy``.
+    Clips without a cached memory are left out.
+    """
+
+    def __init__(self, root, cache, split="train"):
+        super().__init__(root, split)
+        self.cache = Path(cache) / split
+        self.files = [f for f in self.files if (self.cache / f"{f.stem}.npy").exists()]
+        if not self.files:
+            raise FileNotFoundError(f"No cached encoder output in {self.cache}; run scripts.cache_d4rt_memory first.")
+
+    def __getitem__(self, index):
+        sample = super().__getitem__(index)
+        sample["memory"] = np.load(self.cache / f"{sample['name']}.npy", allow_pickle=False)
+        return sample

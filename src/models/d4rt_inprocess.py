@@ -58,8 +58,14 @@ def slim_checkpoint(full=FULL_CHECKPOINT, out=WEIGHTS):
     return out
 
 
-def load_d4rt(weights=WEIGHTS, config=CONFIG, device="cuda"):
-    """Return the frozen Open-D4RT model in eval mode on ``device``."""
+def load_d4rt(weights=WEIGHTS, config=CONFIG, device="cuda", with_encoder=True):
+    """Return the frozen Open-D4RT model in eval mode on ``device``.
+
+    ``with_encoder=False`` drops the ViT-g encoder (about 4 GB in fp32) before
+    moving to the GPU. Training reads the cached encoder output, so it only
+    needs the query embedder, the decoder and the heads; ``encode_video`` is
+    then unavailable.
+    """
     attach_open_d4rt()
     from src.core import load_yaml_config
     from src.model import build_model
@@ -81,6 +87,8 @@ def load_d4rt(weights=WEIGHTS, config=CONFIG, device="cuda"):
     left = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
     if left:
         raise RuntimeError(f"Weights missing for {left}")
+    if not with_encoder:
+        model.encoder = None
     model = model.to(device).eval().requires_grad_(False)
     del state
     return model
