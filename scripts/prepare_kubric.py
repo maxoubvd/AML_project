@@ -99,9 +99,14 @@ def make_clips(video, tracks, visible, *, clip_frames, size, strides, max_tracks
 
 def download(seq_id, dest):
     request = urllib.request.Request(BASE_URL.format(seq_id), headers={"User-Agent": "generic-client"})
-    with urllib.request.urlopen(request) as response, open(dest, "wb") as f:
+    with urllib.request.urlopen(request, timeout=120) as response, open(dest, "wb") as f:
+        expected = int(response.headers.get("Content-Length") or 0)
+        size = 0
         while chunk := response.read(1 << 20):
             f.write(chunk)
+            size += len(chunk)
+    if expected and size != expected:
+        raise OSError(f"truncated download: {size} of {expected} bytes")
 
 
 def main():
@@ -116,6 +121,7 @@ def main():
     p.add_argument("--val-every", type=int, default=20, help="every k-th sequence goes to validation")
     p.add_argument("--archive", type=Path, help="use this local archive instead of downloading (with --count 1)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--retries", type=int, default=4, help="download attempts per sequence")
     args = p.parse_args()
     if args.archive and args.count != 1:
         p.error("--archive needs --count 1")
@@ -129,12 +135,22 @@ def main():
             continue
         out_dir.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = args.archive or Path(tmp) / f"{seq_id:04d}.tar.gz"
-            if not args.archive:
-                download(seq_id, archive)
-            t1 = time.perf_counter()
-            video, tracks, visible = read_sequence(archive, seq_id)
+        for attempt in range(1, args.retries + 1):
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    archive = args.archive or Path(tmp) / f"{seq_id:04d}.tar.gz"
+                    if not args.archive:
+                        download(seq_id, archive)
+                    t1 = time.perf_counter()
+                    video, tracks, visible = read_sequence(archive, seq_id)
+                break
+            except (OSError, EOFError, tarfile.ReadError) as err:
+                # A dropped connection leaves a truncated archive: download it again
+                if args.archive or attempt == args.retries:
+                    raise
+                wait = 30 * attempt
+                print(f"{seq_id:04d}: attempt {attempt} failed ({err}), retrying in {wait}s", flush=True)
+                time.sleep(wait)
         rng = np.random.default_rng([args.seed, seq_id])
         written = []
         for start, stride, clip, uv, vis in make_clips(
