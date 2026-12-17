@@ -20,7 +20,7 @@ D4RT is trained mainly for 3D. In the Open-D4RT training config (`third_party/Op
 
 **Experimental question:** is D4RT's 2D tracking limited by how the decoder reads the scene representation, which a small fine-tune of the decoder can fix, or by what the frozen encoder has stored, which a decoder fine-tune cannot fix?
 
-**Gate (measured 2026-12-16).** Stock Open-D4RT 2D (Alexis's `D4RTTracker2D` on `feat/2d-models`, native `uv_2d` head, fp16 autocast) on `davis_tuning.txt`, with `scripts/evaluate.py`: AJ 0.380, APD 0.483, OA 0.942. LK reaches AJ 0.465 on the same five sequences (best of its tuning grid), and CoTracker3 0.607 on `davis_no_tuning.txt`. D4RT has the best OA of all our trackers, so the gap is in localisation, not in occlusion. There is room to improve, so we go on with proposal A. Preliminary: five sequences.
+**Gate (measured 2026-12-16).** Stock Open-D4RT 2D (Alexis's `D4RTTracker2D` on `feat/2d-models`, native `uv_2d` head, fp16 autocast) on `davis_tuning.txt`, with `scripts/evaluate.py`: AJ 0.380, APD 0.483, OA 0.942. LK reaches AJ 0.465 on the same five sequences (best of its tuning grid), and CoTracker3 0.607 on `davis_no_tuning.txt`. D4RT has the best OA of all our trackers, so the gap is in localisation, not in occlusion. (Correction, 2026-12-17: this does not hold on the 25 evaluation videos, where stock D4RT has OA 0.766 against 0.873 for CoTracker3.) There is room to improve, so we go on with proposal A. Preliminary: five sequences.
 
 ### Why it fits the constraints
 
@@ -83,5 +83,6 @@ Directions 1 and 3 of the assignment.
 
 - [x] Trackers registered in `scripts/evaluate.py` (`d4rt_stock`, `d4rt_heads`, `d4rt_lora_r8`, `d4rt_lora_r16`, ablation `d4rt_lora_r8_long`; 3D: stock, r8, r16). `d4rt_stock` reproduces the gate exactly (AJ 0.380 on `davis_tuning.txt`). `scripts/evaluate.py --resume` and `scripts/run_extension_eval.sh` let the long evaluations run in several sessions.
 - [x] `d4rt_stock` on `davis_no_tuning.txt`: AJ 0.309, APD 0.472, OA 0.766 (LK 0.351, LK+DINO 0.411, CoTracker3 0.607).
-- [ ] 2D evaluations of `d4rt_lora_r8`, `d4rt_lora_r16`, `d4rt_heads` on `davis_no_tuning.txt` (about 35 min each), 3D evaluations on `extension_3d_single_clip.txt`, 5000-step LoRA r8 ablation.
-- [ ] Write-up (Q11–Q14) in `results/extension_analysis.md`.
+- [x] 2D and 3D evaluations and the 5000-step LoRA r8 ablation. On `davis_no_tuning.txt`, LoRA r8 raises OA from 0.766 to 0.793 and leaves APD unchanged (0.473 and 0.474); AJ 0.309 -> 0.315 is within the noise. Heads only: OA drops to 0.722. 3D-AJ drops slightly (0.047 -> 0.042).
+- [x] `scripts/compare_runs.py`: paired differences between two result files, with bootstrap intervals.
+- [x] Write-up (Q11–Q14): `results/extension_analysis.md`.
