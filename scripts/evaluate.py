@@ -67,6 +67,18 @@ def _vggt_3d(checkpoint_dir):
     return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
 
 
+def _d4rt_finetuned(task, run=None):
+    """Step 4 extension: in-process D4RT, stock (run=None) or with a trained decoder.
+
+    Checkpoints come from scripts/train_d4rt_lora.py, in checkpoints/d4rt_lora/<run>.pt.
+    """
+    def factory():
+        from src.tracking.d4rt_lora import CHECKPOINTS, D4RTFinetuned2D, D4RTFinetuned3D
+        cls = D4RTFinetuned2D if task == "2d" else D4RTFinetuned3D
+        return cls(None if run is None else CHECKPOINTS / f"{run}.pt")
+    return factory
+
+
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
 # dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
 # To add a tracker, add one line here. A tracker that needs the whole
@@ -81,6 +93,11 @@ TRACKERS = {
         "dino_proto": _dino_proto,
         "lk_dino": _lk_dino,
         "dino_cv": _dino_cv,
+        # Step 4 extension (control row, then the fine-tuned decoders)
+        "d4rt_stock": _d4rt_finetuned("2d"),
+        "d4rt_heads": _d4rt_finetuned("2d", "heads"),
+        "d4rt_lora_r8": _d4rt_finetuned("2d", "lora_r8"),
+        "d4rt_lora_r16": _d4rt_finetuned("2d", "lora_r16"),
     },
     "3d": {
         "static": _static_3d,
@@ -89,6 +106,10 @@ TRACKERS = {
         "vggt_gt2d": _vggt_gt2d,
         "depth_anything_gt2d": _depth_anything_gt2d,
         "vggt_3d": _vggt_3d,
+        # Step 4 extension: 3D cost of the 2D fine-tune
+        "d4rt_stock": _d4rt_finetuned("3d"),
+        "d4rt_lora_r8": _d4rt_finetuned("3d", "lora_r8"),
+        "d4rt_lora_r16": _d4rt_finetuned("3d", "lora_r16"),
     },
 }
 
