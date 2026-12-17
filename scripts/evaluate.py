@@ -98,6 +98,7 @@ TRACKERS = {
         "d4rt_heads": _d4rt_finetuned("2d", "heads"),
         "d4rt_lora_r8": _d4rt_finetuned("2d", "lora_r8"),
         "d4rt_lora_r16": _d4rt_finetuned("2d", "lora_r16"),
+        "d4rt_lora_r8_long": _d4rt_finetuned("2d", "lora_r8_long"),  # training-length ablation
     },
     "3d": {
         "static": _static_3d,
