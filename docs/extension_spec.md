@@ -69,6 +69,19 @@ Directions 1 and 3 of the assignment.
 - [x] Kubric clips: `scripts/prepare_kubric.py`, `src/datasets/kubric.py`.
 - [x] Encoder cache: `src/models/d4rt_inprocess.py` loads Open-D4RT in-process (weights-only file, `meta` device, memory-mapped weights), `scripts/cache_d4rt_memory.py` stores 4097 × 1280 fp16 tokens per clip (10.5 MB, about 1 s per clip on an 8 GB laptop GPU). Decoding from the cache matches a full forward pass exactly.
 - [x] LoRA: `src/models/lora.py` (a weight parametrization, because `nn.MultiheadAttention` reads its weights directly), `tests/test_lora.py`. Rank 8: 1.39 M trainable parameters, rank 16: 2.79 M, plus 3,843 for the 2D and visibility heads. Zero output change at initialisation on the real decoder.
-- [ ] Training script, then the three runs.
-- [ ] `d4rt_lora` trackers registered in `scripts/evaluate.py`, then the DAVIS and TAPVid-3D evaluations.
-- [ ] Write-up (Q11–Q14).
+- [x] Training data complete: Kubric sequences 0–300, 855 training and 48 validation clips (5.6 GB), all cached.
+- [x] Training script: `scripts/train_d4rt_lora.py` with `src/models/d4rt_finetune.py` (trained parameters, query sampling, 2D L1 + visibility BCE loss, checkpoint save/load), `tests/test_d4rt_finetune.py`. Encoder off the GPU: 2.7 GB peak VRAM, about 0.55 s per step (4 clips x 512 queries).
+- [x] Learning rate. lr 1e-4 on the linear heads made them worse (Kubric val <delta_avg 0.735 -> 0.685 in 500 steps): one Adam step of that size on a 1280 -> 2 linear map moves the prediction by several pixels. The heads now have their own rate (`--head-lr` 2e-6); LoRA factors keep 1e-4. Chosen with 500-step pilots on the Kubric validation split only.
+- [x] Three runs of 1500 steps (`checkpoints/d4rt_lora/`, logs in `results/extension/train_*.csv`). Best Kubric validation scores:
+
+  | Run | <delta_avg | EPE (px) | OA |
+  |---|---:|---:|---:|
+  | stock | 0.735 | 3.50 | 0.953 |
+  | heads | 0.741 | 3.43 | 0.953 |
+  | LoRA r8 | 0.760 | 3.04 | 0.958 |
+  | LoRA r16 | 0.760 | 3.03 | 0.959 |
+
+- [x] Trackers registered in `scripts/evaluate.py` (`d4rt_stock`, `d4rt_heads`, `d4rt_lora_r8`, `d4rt_lora_r16`, ablation `d4rt_lora_r8_long`; 3D: stock, r8, r16). `d4rt_stock` reproduces the gate exactly (AJ 0.380 on `davis_tuning.txt`). `scripts/evaluate.py --resume` and `scripts/run_extension_eval.sh` let the long evaluations run in several sessions.
+- [x] `d4rt_stock` on `davis_no_tuning.txt`: AJ 0.309, APD 0.472, OA 0.766 (LK 0.351, LK+DINO 0.411, CoTracker3 0.607).
+- [ ] 2D evaluations of `d4rt_lora_r8`, `d4rt_lora_r16`, `d4rt_heads` on `davis_no_tuning.txt` (about 35 min each), 3D evaluations on `extension_3d_single_clip.txt`, 5000-step LoRA r8 ablation.
+- [ ] Write-up (Q11–Q14) in `results/extension_analysis.md`.
