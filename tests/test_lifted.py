@@ -67,7 +67,8 @@ class _Features:
 def test_lifted3d_tracks_official_query_before_and_after_query(tmp_path):
     video = np.zeros((3, 4, 4, 3), dtype=np.uint8)
     queries = np.array([[1, 1, 1]], dtype=np.float32)
-    sample = {"name": "tiny", "video": video, "queries": queries}
+    sample = {"name": "tiny", "video": video, "queries": queries,
+              "intrinsics": np.array([2, 2, 0, 0], dtype=np.float32)}
     poses = np.tile(np.eye(4), (3, 1, 1))
     poses[:, 0, 3] = 5
     depth_estimator = _DepthEstimator(poses)
@@ -103,6 +104,7 @@ def test_dino_cv_projects_world_prediction_into_target_camera(monkeypatch, tmp_p
         "name": "tiny",
         "video": np.zeros((2, 4, 4, 3), dtype=np.uint8),
         "queries": np.array([[0, 1, 1]], dtype=np.float32),
+        "intrinsics": np.array([2, 2, 0, 0], dtype=np.float32),
     }
 
     tracks, visible = tracker.track_sample(sample)
@@ -126,6 +128,7 @@ def test_dino_cv_projects_world_prediction_into_target_camera(monkeypatch, tmp_p
         "name": "tiny-backward",
         "video": sample["video"],
         "queries": np.array([[1, 1, 1]], dtype=np.float32),
+        "intrinsics": np.array([2, 2, 0, 0], dtype=np.float32),
     }
 
     backward_tracks, backward_visible = backward_tracker.track_sample(
@@ -135,3 +138,45 @@ def test_dino_cv_projects_world_prediction_into_target_camera(monkeypatch, tmp_p
     np.testing.assert_allclose(backward_map.centers[0], [[2, 1]])
     np.testing.assert_allclose(backward_tracks[0, 0], [2, 1, 2])
     assert backward_visible[:, 0].all()
+
+
+def test_lifted3d_uses_dataset_intrinsics_by_default(tmp_path):
+    """The estimator's focal (2 px here) must not replace the dataset's (4 px)."""
+    video = np.zeros((2, 4, 4, 3), dtype=np.uint8)
+    sample = {
+        "name": "tiny-k",
+        "video": video,
+        "queries": np.array([[0, 3, 1]], dtype=np.float32),
+        "intrinsics": np.array([4, 4, 1, 1], dtype=np.float32),
+    }
+
+    dataset_tracks, _ = Lifted3D(
+        _ForwardTracker(), _DepthEstimator(), cache_dir=tmp_path
+    ).track_sample(sample)
+    estimated_tracks, _ = Lifted3D(
+        _ForwardTracker(), _DepthEstimator(), cache_dir=tmp_path,
+        intrinsics_source="estimated",
+    ).track_sample(sample)
+    direct_tracks, _ = Lifted3D(
+        _ForwardTracker(), _DepthEstimator(), cache_dir=tmp_path
+    ).track(video, sample["queries"], sample["intrinsics"])
+
+    # depth 2: x = (u - cx) * z / fx
+    np.testing.assert_allclose(dataset_tracks[:, 0], [[1, 0, 2]] * 2)
+    np.testing.assert_allclose(estimated_tracks[:, 0], [[3, 1, 2]] * 2)
+    np.testing.assert_allclose(direct_tracks, dataset_tracks)
+
+
+def test_lifted3d_dataset_intrinsics_are_required(tmp_path):
+    sample = {
+        "name": "tiny-no-k",
+        "video": np.zeros((2, 4, 4, 3), dtype=np.uint8),
+        "queries": np.array([[0, 1, 1]], dtype=np.float32),
+    }
+    tracker = Lifted3D(_ForwardTracker(), _DepthEstimator(), cache_dir=tmp_path)
+    try:
+        tracker.track_sample(sample)
+    except ValueError as error:
+        assert "intrinsics" in str(error)
+    else:
+        raise AssertionError("missing sample intrinsics must raise")
