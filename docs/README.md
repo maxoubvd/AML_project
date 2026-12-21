@@ -15,6 +15,7 @@ The current order of work, step by step for each branch, is in [next_steps.md](n
 | `feat/depth-lifting` | [depth_lifting_spec.md](depth_lifting_spec.md) | Q7 | Alexis | — |
 | `feat/3d-tracking` | [3d_tracking_spec.md](3d_tracking_spec.md) | Q8, Q9, Q10 | Mohammadreza (VGGT 3D), rest TBD | 2d-baselines, 2d-models, depth-lifting |
 | `feat/extension` | to be written once the idea is chosen | Q11–Q14 | team | Step 2 and Step 3 tables |
+| `feat/qualitative-figures` | [2d_models_spec.md](2d_models_spec.md), Q5 section | Q5 | Maxime (figure script; Q5 was suggested for Alexis, to agree) | VGGT row: `exp/vggt_non_rigid` |
 
 ## Rules for every branch
 
