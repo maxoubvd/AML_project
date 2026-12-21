@@ -37,7 +37,18 @@ Paper statement vs our inference: the TAPVid-3D paper (Sec. 4) states that its "
 - `Lifted3D`, `DinoConstantVelocity3DTracker` and `VGGT3DTracker` take `intrinsics_source="dataset"` (default) or `"estimated"` (the previous behaviour, kept as an ablation). With `"dataset"`, the sample's (fx, fy, cx, cy) replaces the estimator's for lifting and projection; depth and poses still come from VGGT.
 - The `VGGT3DTracker` checkpoint hash still covers the cached VGGT geometry only, so saved query-group checkpoints remain valid.
 - `tests/test_lifted.py`: samples now carry intrinsics, and two new tests check that dataset intrinsics are used by default and are required.
-- Check with `scripts/evaluate.py` on juggle_5: `lk_depth` 0.127 (was 0.020), equal to row D above.
+- Check with `scripts/evaluate.py` on juggle_5 (`--subset configs/subsets/vggt_juggle_5.txt`, CSVs `results/3d/<tracker>_vggt_juggle_5.csv`), same VGGT depth cache:
+
+| Tracker | 3D-AJ before (VGGT intrinsics) | 3D-AJ after (dataset intrinsics) | APD_3D after | OA after |
+|---|---:|---:|---:|---:|
+| `cotracker3_depth` | 0.021 | **0.160** | 0.247 | 0.926 |
+| `lk_dino_depth` | 0.019 | **0.130** | 0.213 | 0.922 |
+| `lk_depth` | 0.020 | **0.127** | 0.209 | 0.912 |
+| `dino_cv_3d` | 0.018 | **0.105** | 0.171 | 0.916 |
+| `dino_sim_depth` | 0.018 | **0.104** | 0.172 | 0.921 |
+| `vggt_gt2d` (upper bound, unchanged) | 0.185 | 0.185 | 0.286 | 0.999 |
+
+The ranking now follows the 2D ranking on DAVIS (CoTracker3 first, then LK + DINOv3), and every row stays below the GT-2D bound.
 
 ## To do
 
