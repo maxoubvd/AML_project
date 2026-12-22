@@ -4,7 +4,11 @@ import numpy as np
 
 from src.models.baselines.dino_features import DinoFeatures, query_descriptors
 from src.tracking.base import Tracker3D
-from src.tracking.lifted import _depth_geometry
+from src.tracking.lifted import (
+    _check_intrinsics_source,
+    _dataset_intrinsics,
+    _depth_geometry,
+)
 from src.tracking.lifting import camera_to_world, lift_tracks
 
 
@@ -20,6 +24,10 @@ class DinoConstantVelocity3DTracker(Tracker3D):
     because TAPVid-3D's official queries are not all at frame zero.
 
     Returned tracks remain in the camera coordinate system of each frame.
+
+    Lifting uses the dataset intrinsics by default (``intrinsics_source=
+    "dataset"``), as the TAPVid-3D baselines do; ``"estimated"`` uses the
+    depth estimator's own intrinsics instead (ablation).
     """
 
     name = "dino_cv_3d"
@@ -33,8 +41,10 @@ class DinoConstantVelocity3DTracker(Tracker3D):
         refine_radius=1,
         cache_dir="cache/depth",
         depth_estimator=None,
+        intrinsics_source="dataset",
         **feature_kwargs,
     ):
+        self.intrinsics_source = _check_intrinsics_source(intrinsics_source)
         self.vis_threshold = vis_threshold
         self.search_radius = search_radius
         self.tau = tau
@@ -49,7 +59,10 @@ class DinoConstantVelocity3DTracker(Tracker3D):
     def track(self, video, queries, intrinsics):
         video = np.asarray(video)
         geometry = _depth_geometry(
-            self.depth_estimator, video, None, self.cache_dir
+            self.depth_estimator, video, None, self.cache_dir,
+            dataset_intrinsics=_dataset_intrinsics(
+                self.intrinsics_source, intrinsics
+            ),
         )
         return self._track_with_geometry(video, queries, geometry)
 
@@ -60,6 +73,9 @@ class DinoConstantVelocity3DTracker(Tracker3D):
             video,
             sample["name"],
             self.cache_dir,
+            dataset_intrinsics=_dataset_intrinsics(
+                self.intrinsics_source, sample.get("intrinsics")
+            ),
         )
         return self._track_with_geometry(video, sample["queries"], geometry)
 
@@ -76,6 +92,9 @@ class DinoConstantVelocity3DTracker(Tracker3D):
             video,
             sample["name"],
             self.cache_dir,
+            dataset_intrinsics=_dataset_intrinsics(
+                self.intrinsics_source, sample.get("intrinsics")
+            ),
         )
         tracks_camera, visible = self._track_with_geometry(
             video, sample["queries"], geometry

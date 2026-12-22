@@ -282,19 +282,21 @@ For reference, over 14 DAVIS sequences the cosine similarity of the best match h
 
 The five 2D-tracker-plus-depth baselines are registered as `lk_depth`,
 `dino_sim_depth`, `dino_cv_3d`, `lk_dino_depth`, and `cotracker3_depth`.
-They share cached VGGT depth, intrinsics, and camera poses under
-`cache/depth/vggt/<sequence>.npz`. The four `Lifted3D` methods reuse their
+They share cached VGGT depth and camera poses under
+`cache/depth/vggt/<sequence>.npz`, and lift with the dataset intrinsics
+(`intrinsics_source="dataset"`, as the TAPVid-3D baselines do; VGGT's own
+intrinsics are an ablation, see `results/3d/intrinsics_diagnosis.md`). The four `Lifted3D` methods reuse their
 existing 2D trackers and lift each frame independently into that frame's camera
 coordinates. Official queries at nonzero frame times are tracked forward and
 backward. `dino_cv_3d` instead predicts constant velocity in world coordinates,
 projects that prediction into the target camera for local DINOv3 matching, and
 returns the matched/lifted points in per-frame camera coordinates.
 
-- **LK + VGGT depth:** LK supplies 2D pixel tracks; VGGT depth and its per-frame intrinsics back-project each point to camera coordinates with the pinhole equations. The pose cache is not needed for this lifting, so no camera-to-world transformation affects the evaluator output; use `cam_to_world` only when converting the resulting per-frame points to world coordinates for Q9.
-- **DINOv3 similarity + VGGT depth:** DINOv3 similarity supplies the 2D tracks, which are back-projected with the same VGGT depth and intrinsics. As with LK, the tracker returns camera-frame coordinates directly; camera poses are used only to express those coordinates in a shared world frame for visualization.
+- **LK + VGGT depth:** LK supplies 2D pixel tracks; VGGT depth and the dataset intrinsics back-project each point to camera coordinates with the pinhole equations. The pose cache is not needed for this lifting, so no camera-to-world transformation affects the evaluator output; use `cam_to_world` only when converting the resulting per-frame points to world coordinates for Q9.
+- **DINOv3 similarity + VGGT depth:** DINOv3 similarity supplies the 2D tracks, which are back-projected with the same VGGT depth and dataset intrinsics. As with LK, the tracker returns camera-frame coordinates directly; camera poses are used only to express those coordinates in a shared world frame for visualization.
 - **DINOv3 + VGGT depth + 3D constant velocity:** The query is lifted in its query camera and transformed to world coordinates with that frame's `cam_to_world`. The world-space velocity prediction is transformed into the target camera and projected with its intrinsics to centre DINOv3 matching. A matched point is lifted back into target-camera coordinates and transformed to world coordinates for the velocity update; evaluator outputs stay in each frame's camera coordinates.
-- **LK + DINOv3 + VGGT depth:** The combined LK/DINOv3 tracker produces 2D tracks, which use the shared VGGT depth and per-frame intrinsics for camera-frame lifting. Camera poses do not alter this evaluator output; `cam_to_world` supplies the common frame when plotting trajectories.
-- **CoTracker3 + VGGT depth:** CoTracker3 produces 2D tracks forward and backward from the official queries, and the wrapper lifts them with the same cached VGGT depth and intrinsics. The result remains in per-frame camera coordinates; apply the cached camera-to-world pose only for a world-frame Q9 plot.
+- **LK + DINOv3 + VGGT depth:** The combined LK/DINOv3 tracker produces 2D tracks, which use the shared VGGT depth and the dataset intrinsics for camera-frame lifting. Camera poses do not alter this evaluator output; `cam_to_world` supplies the common frame when plotting trajectories.
+- **CoTracker3 + VGGT depth:** CoTracker3 produces 2D tracks forward and backward from the official queries, and the wrapper lifts them with the same cached VGGT depth and the dataset intrinsics. The result remains in per-frame camera coordinates; apply the cached camera-to-world pose only for a world-frame Q9 plot.
 
 For Q9, `scripts/make_3d_trajectories.py` saves evaluator-compatible camera
 tracks and their raw world-frame transforms, then plots the same selected

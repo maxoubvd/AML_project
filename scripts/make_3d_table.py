@@ -18,6 +18,17 @@ METHODS = (
         ("vggt_3d_tapvid3d_test.csv",),
     ),
     ("d4rt", "D4RT", ("d4rt_tapvid3d_test.csv",)),
+    # Ablations: lifting with VGGT's predicted intrinsics (default: dataset intrinsics)
+    (
+        "cotracker3_depth_vggt_k",
+        "CoTracker3 + VGGT depth, VGGT intrinsics (ablation)",
+        ("cotracker3_depth_vggt_k_tapvid3d_test.csv",),
+    ),
+    (
+        "vggt_3d_vggt_k",
+        "VGGT 3D, VGGT intrinsics (ablation)",
+        ("vggt_3d_vggt_k_tapvid3d_test.csv",),
+    ),
 )
 
 
