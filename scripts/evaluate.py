@@ -62,12 +62,14 @@ def _depth_anything_gt2d():
     return GT2DDepthLifting("depth_anything")
 
 
-def _vggt_3d(checkpoint_dir):
+def _vggt_3d(checkpoint_dir, intrinsics_source="dataset"):
     from src.tracking.vggt_3d import VGGT3DTracker
-    return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
+    return VGGT3DTracker(
+        checkpoint_dir=checkpoint_dir, intrinsics_source=intrinsics_source
+    )
 
 
-def _lifted_3d(tracker_name):
+def _lifted_3d(tracker_name, intrinsics_source="dataset"):
     from src.models.depth.vggt_depth import VGGTDepth
     from src.tracking.lifted import Lifted3D
 
@@ -86,7 +88,7 @@ def _lifted_3d(tracker_name):
     else:
         raise ValueError(f"Unknown lifted 3D tracker: {tracker_name}")
 
-    return Lifted3D(tracker, VGGTDepth())
+    return Lifted3D(tracker, VGGTDepth(), intrinsics_source=intrinsics_source)
 
 
 def _lk_depth():
@@ -103,6 +105,16 @@ def _lk_dino_depth():
 
 def _cotracker3_depth():
     return _lifted_3d("cotracker3_depth")
+
+
+# Ablation: lift with VGGT's predicted intrinsics instead of the dataset's
+# (see results/3d/intrinsics_diagnosis.md).
+def _cotracker3_depth_vggt_k():
+    return _lifted_3d("cotracker3_depth", intrinsics_source="estimated")
+
+
+def _vggt_3d_vggt_k(checkpoint_dir):
+    return _vggt_3d(checkpoint_dir, intrinsics_source="estimated")
 
 
 def _dino_cv_3d():
@@ -137,6 +149,9 @@ TRACKERS = {
         "dino_cv_3d": _dino_cv_3d,
         "lk_dino_depth": _lk_dino_depth,
         "cotracker3_depth": _cotracker3_depth,
+        # Ablations with VGGT's predicted intrinsics
+        "cotracker3_depth_vggt_k": _cotracker3_depth_vggt_k,
+        "vggt_3d_vggt_k": _vggt_3d_vggt_k,
     },
 }
 
@@ -203,6 +218,8 @@ def main():
         tracker = None
     elif args.tracker == "vggt_3d":
         tracker = _vggt_3d(args.checkpoint_dir)
+    elif args.tracker == "vggt_3d_vggt_k":
+        tracker = _vggt_3d_vggt_k(args.checkpoint_dir)
     else:
         tracker = TRACKERS[args.task][args.tracker]()
 
