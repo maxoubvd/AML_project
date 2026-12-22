@@ -17,7 +17,9 @@ METHODS = (
         "VGGT 3D",
         ("vggt_3d_tapvid3d_test.csv",),
     ),
-    ("d4rt", "D4RT", ("d4rt_tapvid3d_test.csv",)),
+    # juggle_5 can come from the in-process d4rt_stock tracker of feat/extension
+    # (same Open-D4RT weights); a full d4rt_tapvid3d_test.csv takes precedence.
+    ("d4rt", "D4RT", ("d4rt_tapvid3d_test.csv", "d4rt_stock_vggt_juggle_5.csv")),
     # Ablations: lifting with VGGT's predicted intrinsics (default: dataset intrinsics)
     (
         "cotracker3_depth_vggt_k",
