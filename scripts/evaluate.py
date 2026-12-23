@@ -129,6 +129,7 @@ def main():
     parser.add_argument("--task", choices=["2d", "3d"], required=True)
     parser.add_argument("--data", required=True)
     parser.add_argument("--subset", default=None)
+    parser.add_argument("--windows", type=Path, help="2D DAVIS clip manifest, with a shared query policy")
     parser.add_argument(
         "--checkpoint-dir",
         default="results/checkpoints/vggt_3d",
@@ -138,7 +139,7 @@ def main():
     parser.add_argument("--tracker", choices=all_names, default="static")
     parser.add_argument(
         "--predictions-dir", default=None,
-        help="Evaluate saved raw 3D predictions without inference"
+        help="Score saved predictions without inference (2D requires --windows)"
     )
     parser.add_argument("--output", default=None)
     args = parser.parse_args()
@@ -146,12 +147,19 @@ def main():
     if args.tracker != "gt" and args.tracker not in TRACKERS[args.task]:
         parser.error(f"Tracker '{args.tracker}' is not available for the {args.task} task")
 
-    if args.predictions_dir and (args.task != "3d" or args.tracker == "gt"):
-        parser.error("Saved predictions require a 3D tracker")
+    if args.windows is not None and args.task != '2d':
+        parser.error('--windows is only supported for 2D DAVIS')
+    if args.predictions_dir and (args.tracker == 'gt' or (args.task == '2d' and args.windows is None)):
+        parser.error('Saved predictions require a tracker other than GT; for 2D, pass --windows')
+
+    saved_2d = None
+    if args.task == '2d' and args.predictions_dir:
+        from src.evaluation.predictions import index_2d_predictions, load_2d_for_sample
+        saved_2d = index_2d_predictions(args.predictions_dir, args.tracker)
 
     # Select dataset and tracker
     if args.task == "2d":
-        samples = load_tapvid(args.data, args.subset)
+        samples = load_tapvid(args.data, args.subset, windows_file=args.windows)
         evaluate = evaluate_2d
     else:
         samples = load_tapvid3d(args.data, args.subset)
@@ -166,16 +174,22 @@ def main():
 
     results = []
     seen = set()
+    sequences = set()
 
-    # Evaluate each sequence
+    # Evaluate each sequence or manifest clip
     for sample in samples:
 
-        name = sample["name"]
+        sequence = sample['name']
+        name = sample['window_id'] if args.windows is not None else sequence
         if name in seen:
-            raise ValueError(f"Duplicate sequence: {name}")
+            raise ValueError(f'Duplicate sample: {name}')
         seen.add(name)
+        sequences.add(sequence)
 
-        if args.predictions_dir:
+        if saved_2d is not None:
+            tracks, visible = load_2d_for_sample(sample, saved_2d)
+
+        elif args.predictions_dir:
             tracks, visible = load_saved_predictions(sample, args.predictions_dir)
 
         elif args.tracker == "gt":
@@ -197,26 +211,33 @@ def main():
             )
 
         scores = evaluate(sample, tracks, visible)
-        results.append({"name": sample["name"], **scores})
-        print(sample["name"], scores)
+        row = {'name': name}
+        if args.windows is not None:
+            row['sequence'] = sequence
+        results.append({**row, **scores})
+        print(name, scores)
 
     if not results:
         raise ValueError("No sequences found")
 
     if args.subset:
         expected = set(Path(args.subset).read_text().split())
-        if seen != expected:
-            raise ValueError(f"Missing sequences: {expected - seen}")
+        if sequences != expected:
+            raise ValueError(f'Missing sequences: {expected - sequences}')
 
     # Calculate mean scores
     df = pd.DataFrame(results)
-    mean = df.mean(numeric_only=True)
+    # Multiple clips from the same source video do not increase its weight.
+    mean = (df.groupby('sequence').mean(numeric_only=True).mean() if args.windows is not None
+            else df.mean(numeric_only=True))
     df.loc[len(df)] = {"name": "mean", **mean.to_dict()}
 
     # Keep subset-specific filenames and distinguish cached evaluations.
     stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
+    if args.windows is not None:
+        stem += f'_{args.windows.stem}'
     if args.predictions_dir:
-        stem += "_saved"
+        stem += '_saved'
     output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
     output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(output, index=False)

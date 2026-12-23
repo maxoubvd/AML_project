@@ -10,6 +10,8 @@ import numpy as np
 
 def _read_windows(path):
     config = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(config, dict) and 'clips' in config:
+        return _read_clip_manifest(config)
     if not isinstance(config, dict) or set(config) != {"length", "stride", "starts"}:
         raise ValueError("DAVIS windows must define length, stride, and starts.")
     length, stride, starts = config["length"], config["stride"], config["starts"]
@@ -23,8 +25,32 @@ def _read_windows(path):
         if (not name or not indices or any(type(i) is not int or i < 0 for i in indices)
                 or len(set(indices)) != len(indices)):
             raise ValueError(f"{name!r}: expected a start frame or a nonempty list of distinct nonnegative start frames.")
-        normalized[name] = indices
-    return length, stride, normalized
+        normalized[name] = [(start, length, stride) for start in indices]
+    return normalized, None
+
+
+def _read_clip_manifest(config):
+    if (type(config.get('schema_version')) is not int or config['schema_version'] != 1 or
+            config.get('dataset') != 'tapvid_davis' or type(config.get('frame_index_base')) is not int or
+            config['frame_index_base'] != 0):
+        raise ValueError('Expected a version 1 TAP-Vid DAVIS manifest with zero-based frame indices.')
+    mode, entries = config.get('query_mode'), config['clips']
+    if mode not in QUERY_POINT_MODES or not isinstance(entries, list) or not entries:
+        raise ValueError('DAVIS manifest requires a query_mode and a nonempty clips list.')
+    clips = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not {'sequence', 'start', 'length', 'stride'} <= entry.keys():
+            raise ValueError('Each DAVIS clip requires sequence, start, length, and stride.')
+        name, start, length, stride = (entry[key] for key in ('sequence', 'start', 'length', 'stride'))
+        if (not isinstance(name, str) or not name or type(start) is not int or start < 0 or
+                type(length) is not int or length < 2 or type(stride) is not int or stride < 1):
+            raise ValueError(f'Invalid DAVIS clip: {entry!r}')
+        spec = (start, length, stride)
+        sequence_clips = clips.setdefault(name, [])
+        if spec in sequence_clips:
+            raise ValueError(f'Duplicate DAVIS clip: {entry!r}')
+        sequence_clips.append(spec)
+    return clips, mode
 
 
 def window_id(name, start, end, stride):
@@ -34,42 +60,41 @@ def window_id(name, start, end, stride):
 QUERY_POINT_MODES = ("first-visible", "first-frame")
 
 
-def load_tapvid(path, subset_file=None, *, windows_file=None, query_points="first-visible"):
-    """Load DAVIS using query-first, optionally within fixed-length sampled windows.
+def load_tapvid(path, subset_file=None, *, windows_file=None, query_points=None):
+    """Load DAVIS for query-first scoring, optionally on a manifest of exact clips.
 
-    A window manifest has a common ``length`` and ``stride`` and a ``starts``
-    mapping of sequence names to one zero-based start or a list of starts. When no subset
-    is given, evaluate only the sequences in the manifest. Queries use window-
-    relative frame indices and original-image (x, y) pixels. ``first-frame``
-    keeps only points visible on the first selected frame, without changing
-    their later occlusion annotations.
+    Version 1 manifests specify per-clip starts, lengths and strides plus a
+    query policy. The legacy common ``length`` / ``stride`` / ``starts`` format
+    is also accepted. Without a manifest policy or explicit override, use
+    ``first-visible``. ``first-frame`` keeps only initially visible points.
+    A subset file restricts sequences in the manifest; its split tags are metadata.
     """
-    if query_points not in QUERY_POINT_MODES:
-        raise ValueError(f"Invalid DAVIS query point mode: {query_points!r}")
-    starts = None
-    if windows_file is not None:
-        length, stride, starts = _read_windows(windows_file)
-    names = Path(subset_file).read_text().split() if subset_file else starts
-    if names is not None and starts is not None:
-        missing = set(names) - starts.keys()
+    clips, manifest_mode = _read_windows(windows_file) if windows_file is not None else (None, None)
+    if manifest_mode is not None and query_points is not None and query_points != manifest_mode:
+        raise ValueError('Explicit query_points differs from the DAVIS manifest query_mode.')
+    mode = query_points if query_points is not None else manifest_mode or 'first-visible'
+    if mode not in QUERY_POINT_MODES:
+        raise ValueError(f'Invalid DAVIS query point mode: {mode!r}')
+    names = Path(subset_file).read_text().split() if subset_file else clips
+    if names is not None and clips is not None:
+        missing = set(names) - clips.keys()
         if missing:
-            raise ValueError(f"DAVIS sequences missing window starts: {', '.join(sorted(missing))}")
+            raise ValueError(f'DAVIS sequences missing from the manifest: {", ".join(sorted(missing))}')
 
     with open(path, "rb") as f:
         dataset = pickle.load(f)
 
     for name in dataset if names is None else names:
         source = dataset[name]
-        if starts is None:
-            yield _make_sample(name, source, slice(None), query_points, windowed=False)
+        if clips is None:
+            yield _make_sample(name, source, slice(None), mode, windowed=False)
             continue
-        for start in starts[name]:
+        for start, length, stride in clips[name]:
             end = start + (length - 1) * stride
             if end >= len(source["video"]):
                 raise ValueError(f"{name}: window ends at frame {end}, but video has {len(source['video'])} frames.")
-            sample = _make_sample(name, source, slice(start, end + 1, stride), query_points, windowed=True)
-            if len(starts[name]) > 1:
-                sample["window_id"] = window_id(name, start, end, stride)
+            sample = _make_sample(name, source, slice(start, end + 1, stride), mode, windowed=True)
+            sample['window_id'] = window_id(name, start, end, stride)
             yield sample
 
 

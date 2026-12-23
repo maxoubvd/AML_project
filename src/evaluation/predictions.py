@@ -14,6 +14,39 @@ def load_prediction(path):
     return bundle
 
 
+def index_2d_predictions(folder, tracker):
+    """Find one saved bundle per clip for this tracker; reject ambiguous modes."""
+    index = {}
+    for path in sorted(Path(folder).rglob('predictions.npz')):
+        settings = load_prediction(path)['settings']
+        if settings.get('tracker') != tracker:
+            continue
+        key = settings['window_id']
+        if key in index:
+            raise ValueError(f'Multiple {tracker} bundles for {key}; supply a directory with a single mode.')
+        index[key] = path
+    if not index:
+        raise ValueError(f'No {tracker} prediction bundles in {folder}.')
+    return index
+
+
+def load_2d_for_sample(sample, index):
+    """Only reuse inference when exact manifest indices, queries, and GT agree."""
+    key = sample['window_id']
+    if key not in index:
+        raise FileNotFoundError(f'No saved 2D prediction for {key}.')
+    b = load_prediction(index[key])
+    if (b['settings']['sequence'] != sample['name'] or
+            not np.array_equal(b['image_hw'], sample['video'].shape[1:3]) or
+            any(not np.array_equal(b[k], sample[k], equal_nan=True) for k in SAMPLE_KEYS)):
+        raise ValueError(f'{key}: saved prediction does not match the manifest sample.')
+    tracks, visible = b['pred_tracks'], b['pred_visible']
+    if (tracks.shape != sample['gt_tracks'].shape or visible.shape != sample['gt_visible'].shape or
+            visible.dtype != np.bool_ or not np.isfinite(tracks).all()):
+        raise ValueError(f'{key}: invalid saved 2D predictions.')
+    return tracks, visible
+
+
 def score_prediction(path, *, video, point_ids=None):
     """Optionally select original DAVIS point IDs (not bundle column indices)."""
     from src.evaluation.metrics import evaluate_2d

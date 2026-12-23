@@ -20,6 +20,8 @@ co-tracker/
 # Data & benchmarks (large — download separately)
 data/
 datasets/
+# Keep Python dataset code visible to Git.
+!/src/datasets/
 tapvid/
 tapvid3d/
 *.npz
