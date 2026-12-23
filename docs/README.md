@@ -4,6 +4,8 @@ Each branch starts from `main`, follows its spec, and merges back through a PR. 
 
 The current order of work, step by step for each branch, is in [next_steps.md](next_steps.md).
 
+For the VGGT 2D diagnostics and terminal recipes, see [vggt_2d_experiments.md](vggt_2d_experiments.md).
+
 | Branch | Spec | Questions | Owner | Depends on |
 |---|---|---|---|---|
 | `feat/eval-common` (merged) | [eval_common_spec.md](eval_common_spec.md) | — | Mohammadreza | — |

@@ -301,7 +301,9 @@ For legacy full-suffix inference, construct `VGGTTracker2D(window_size=None)` or
 jupyter notebook notebooks/vggt_exploration/pilot_comparison.ipynb
 ```
 
-The historical scores export belongs at `results/2d/vggt_vs_cotracker3_davis_windows.csv`. `results/` is ignored; publish selected deliverables explicitly, not the raw model runs.
+The historical scores export belongs at `results/2d/vggt_vs_cotracker3_davis_windows.csv`. `results/` is ignored; publish selected deliverables explicitly, not the raw model runs. The local `batch_2d.py` queue uses a POSIX `fcntl` file lock; use Linux/Colab (or the shared evaluator CLI instead of this queue on Windows).
+
+**Shared input protocol for the VGGT Step 1A comparison:** [`configs/windows/davis_full_video_frame0_proposal.json`](configs/windows/davis_full_video_frame0_proposal.json) specifies one full clip per DAVIS video (source frame 0, actual length, stride 1). The query policy uses only annotated points visible at frame 0; later GT visibility is unchanged. For the held-out comparison, pass `--windows configs/windows/davis_full_video_frame0_proposal.json --subset configs/subsets/davis_no_tuning.txt` to `scripts.evaluate --task 2d`. This is the frame-0 protocol for this PR, not the standard first-visible full-DAVIS baseline. All manifest queries were checked against VGGT's crop; the wrapper raises on a query outside the crop rather than discarding it. See [the findings and terminal commands](docs/vggt_step1_findings.md).
 
 **VGGT visibility:** The frozen default is `visibility_rule="vis_times_conf", visibility_threshold=0.1`: `vis * conf > 0.1`. At `w=20` this had the highest mean AJ on the five DAVIS tuning videos (**14.2098%**, versus **14.1991%** for `vis > 0.5`; APD was **21.7234%** for both). The small AJ gain is a selection result, not evidence of a meaningful improvement. Historical runs used `vis > 0.5`; use the explicit overrides above to verify or reproduce them. Do not mix visibility settings in one run directory.
 

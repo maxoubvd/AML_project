@@ -1,0 +1,9 @@
+sequence,clip_id,point_id,role,tracker,device,scored_targets,gt_visible_targets,false_visible,missed_visible,AJ,APD,OA
+car-shadow,car-shadow:0-39:s1,0,car body,VGGT,cuda,39,39,0,25,0.019692307692307693,0.02564102564102564,0.358974358974359
+car-shadow,car-shadow:0-39:s1,0,car body,CoTracker3,cuda,39,39,0,3,0.904315196998124,0.9897435897435898,0.9230769230769231
+car-shadow,car-shadow:0-39:s1,14,roadside post,VGGT,cuda,39,31,0,0,0.7317418213969938,0.7741935483870968,1.0
+car-shadow,car-shadow:0-39:s1,14,roadside post,CoTracker3,cuda,39,31,0,1,0.967741935483871,1.0,0.9743589743589743
+dance-twirl,dance-twirl:0-89:s1,8,dancer,VGGT,cuda,89,73,0,64,0.010064072511329895,0.010958904109589041,0.2808988764044944
+dance-twirl,dance-twirl:0-89:s1,8,dancer,CoTracker3,cuda,89,73,0,45,0.30351072367510723,0.7452054794520547,0.4943820224719101
+breakdance,breakdance:0-83:s1,14,background spectator area,VGGT,cuda,83,20,62,0,0.22076006806579693,0.9199999999999999,0.25301204819277107
+breakdance,breakdance:0-83:s1,14,background spectator area,CoTracker3,cuda,83,20,0,0,0.9478260869565217,0.97,1.0
