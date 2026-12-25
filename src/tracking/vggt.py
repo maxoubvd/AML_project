@@ -15,6 +15,7 @@ VISIBILITY_RULES = ('vis', 'vis_times_conf')
 # Best mean AJ on davis_tuning.txt at DEFAULT_WINDOW_SIZE=20.
 DEFAULT_VISIBILITY_RULE = 'vis_times_conf'
 DEFAULT_THRESHOLD = 0.1
+HF_MODEL = 'facebook/VGGT-1B'
 
 
 def validate_visibility_threshold(value):
@@ -56,9 +57,15 @@ class VGGTTracker2D(Tracker2D):
         from vggt.utils.load_fn import load_and_preprocess_images
 
         self.device, self.amp_dtype = configure_device(device)
+        checkpoint = checkpoint or os.getenv('VGGT_CHECKPOINT')
         if checkpoint is None:
-            checkpoint = os.getenv('VGGT_CHECKPOINT') or Path(torch.hub.get_dir()) / 'checkpoints/model.pt'
-        self.checkpoint = Path(checkpoint).expanduser().resolve()
+            checkpoint = Path(torch.hub.get_dir()) / 'checkpoints/model.pt'
+            if not checkpoint.is_file():
+                # Same weights as src/models/depth/vggt_depth.py (downloaded once, then cached).
+                from huggingface_hub import hf_hub_download
+                checkpoint = hf_hub_download(HF_MODEL, 'model.safetensors')
+        # Not resolve(): Hugging Face cache links point to files without a suffix.
+        self.checkpoint = Path(checkpoint).expanduser().absolute()
         if not self.checkpoint.is_file():
             raise FileNotFoundError(f'VGGT weights missing at {self.checkpoint}; set VGGT_CHECKPOINT or pass checkpoint=PATH.')
         self._model_class = model_module.VGGT
