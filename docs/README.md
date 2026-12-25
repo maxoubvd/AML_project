@@ -17,7 +17,7 @@ For the VGGT 2D diagnostics and terminal recipes, see [vggt_2d_experiments.md](v
 | `feat/qualitative-figures` | [2d_models_spec.md](2d_models_spec.md), Q5 section | Q5 | Maxime (figure script; Q5 was suggested for Alexis, to agree) | VGGT row: `exp/vggt_non_rigid` |
 | `feat/depth-lifting` | [depth_lifting_spec.md](depth_lifting_spec.md) | Q7 | Alexis | — |
 | `feat/3d-tracking` | [3d_tracking_spec.md](3d_tracking_spec.md) | Q8, Q9, Q10 | Mohammadreza (VGGT 3D), rest TBD | 2d-baselines, 2d-models, depth-lifting |
-| `feat/extension` | to be written once the idea is chosen | Q11–Q14 | team | Step 2 and Step 3 tables |
+| `feat/extension` | [extension_spec.md](extension_spec.md) (proposal, to agree with the TA) | Q11–Q14 | Maxime | D4RT 2D score (`feat/2d-models`) |
 
 ## Rules for every branch
 

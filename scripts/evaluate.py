@@ -72,6 +72,18 @@ def _vggt_3d(checkpoint_dir):
     return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
 
 
+def _d4rt_finetuned(task, run=None):
+    """Step 4 extension: in-process D4RT, stock (run=None) or with a trained decoder.
+
+    Checkpoints come from scripts/train_d4rt_lora.py, in checkpoints/d4rt_lora/<run>.pt.
+    """
+    def factory():
+        from src.tracking.d4rt_lora import CHECKPOINTS, D4RTFinetuned2D, D4RTFinetuned3D
+        cls = D4RTFinetuned2D if task == "2d" else D4RTFinetuned3D
+        return cls(None if run is None else CHECKPOINTS / f"{run}.pt")
+    return factory
+
+
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
 # dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
 # To add a tracker, add one line here. A tracker that needs the whole
@@ -87,6 +99,12 @@ TRACKERS = {
         "dino_proto": _dino_proto,
         "lk_dino": _lk_dino,
         "dino_cv": _dino_cv,
+        # Step 4 extension (control row, then the fine-tuned decoders)
+        "d4rt_stock": _d4rt_finetuned("2d"),
+        "d4rt_heads": _d4rt_finetuned("2d", "heads"),
+        "d4rt_lora_r8": _d4rt_finetuned("2d", "lora_r8"),
+        "d4rt_lora_r16": _d4rt_finetuned("2d", "lora_r16"),
+        "d4rt_lora_r8_long": _d4rt_finetuned("2d", "lora_r8_long"),  # training-length ablation
     },
     "3d": {
         "static": _static_3d,
@@ -95,6 +113,10 @@ TRACKERS = {
         "vggt_gt2d": _vggt_gt2d,
         "depth_anything_gt2d": _depth_anything_gt2d,
         "vggt_3d": _vggt_3d,
+        # Step 4 extension: 3D cost of the 2D fine-tune
+        "d4rt_stock": _d4rt_finetuned("3d"),
+        "d4rt_lora_r8": _d4rt_finetuned("3d", "lora_r8"),
+        "d4rt_lora_r16": _d4rt_finetuned("3d", "lora_r16"),
     },
 }
 
@@ -142,6 +164,12 @@ def main():
         help="Score saved predictions without inference (2D requires --windows)"
     )
     parser.add_argument("--output", default=None)
+    parser.add_argument(
+        "--resume", action="store_true",
+        help="Write each sequence's scores to <output>.partial.csv as soon as they are "
+             "computed and skip the sequences already there, so a long run can be "
+             "stopped and restarted"
+    )
     args = parser.parse_args()
 
     if args.tracker != "gt" and args.tracker not in TRACKERS[args.task]:
@@ -172,8 +200,22 @@ def main():
     else:
         tracker = TRACKERS[args.task][args.tracker]()
 
+    # Keep subset-specific filenames and distinguish cached evaluations.
+    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
+    if args.windows is not None:
+        stem += f"_{args.windows.stem}"
+    if args.predictions_dir:
+        stem += "_saved"
+    output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_suffix(".partial.csv")
+
     results = []
     seen = set()
+    if args.resume and partial.exists():
+        results = pd.read_csv(partial).to_dict("records")
+        print(f"Resuming: {len(results)} sequences already in {partial}")
+    done = {row["name"] for row in results}
     sequences = set()
 
     # Evaluate each sequence or manifest clip
@@ -185,6 +227,8 @@ def main():
             raise ValueError(f'Duplicate sample: {name}')
         seen.add(name)
         sequences.add(sequence)
+        if name in done:
+            continue
 
         if saved_2d is not None:
             tracks, visible = load_2d_for_sample(sample, saved_2d)
@@ -215,7 +259,9 @@ def main():
         if args.windows is not None:
             row['sequence'] = sequence
         results.append({**row, **scores})
-        print(name, scores)
+        print(name, scores, flush=True)
+        if args.resume:
+            pd.DataFrame(results).to_csv(partial, index=False)
 
     if not results:
         raise ValueError("No sequences found")
@@ -232,15 +278,9 @@ def main():
             else df.mean(numeric_only=True))
     df.loc[len(df)] = {"name": "mean", **mean.to_dict()}
 
-    # Keep subset-specific filenames and distinguish cached evaluations.
-    stem = args.tracker if args.subset is None else f"{args.tracker}_{Path(args.subset).stem}"
-    if args.windows is not None:
-        stem += f'_{args.windows.stem}'
-    if args.predictions_dir:
-        stem += '_saved'
-    output = Path(args.output) if args.output else Path("results") / args.task / f"{stem}.csv"
-    output.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(output, index=False)
+    if args.resume and partial.exists():
+        partial.unlink()
     print(mean)
     print(f"Saved: {output}")
 
