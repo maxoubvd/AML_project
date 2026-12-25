@@ -6,12 +6,16 @@ from pathlib import Path
 
 
 METRICS = ("3D-AJ", "APD_3D", "OA")
+# Each cell comes from the first file that has the sequence. A full
+# <tracker>_tapvid3d_test.csv (dataset intrinsics) takes precedence over the
+# juggle_5-only rerun. The *_vggt_k_* files hold the first runs, which lifted
+# with VGGT's predicted intrinsics (see results/3d/intrinsics_diagnosis.md).
 METHODS = (
-    ("lk_depth", "LK + VGGT depth", ("lk_depth_tapvid3d_test.csv",)),
-    ("dino_sim_depth", "DINOv3 similarity + VGGT depth", ("dino_sim_depth_tapvid3d_test.csv",)),
-    ("dino_cv_3d", "DINOv3 + VGGT depth + 3D constant velocity", ("dino_cv_3d_tapvid3d_test.csv",)),
-    ("lk_dino_depth", "LK + DINOv3 + VGGT depth", ("lk_dino_depth_tapvid3d_test.csv",)),
-    ("cotracker3_depth", "CoTracker3 + VGGT depth", ("cotracker3_depth_tapvid3d_test.csv",)),
+    ("lk_depth", "LK + VGGT depth", ("lk_depth_tapvid3d_test.csv", "lk_depth_vggt_juggle_5.csv")),
+    ("dino_sim_depth", "DINOv3 similarity + VGGT depth", ("dino_sim_depth_tapvid3d_test.csv", "dino_sim_depth_vggt_juggle_5.csv")),
+    ("dino_cv_3d", "DINOv3 + VGGT depth + 3D constant velocity", ("dino_cv_3d_tapvid3d_test.csv", "dino_cv_3d_vggt_juggle_5.csv")),
+    ("lk_dino_depth", "LK + DINOv3 + VGGT depth", ("lk_dino_depth_tapvid3d_test.csv", "lk_dino_depth_vggt_juggle_5.csv")),
+    ("cotracker3_depth", "CoTracker3 + VGGT depth", ("cotracker3_depth_tapvid3d_test.csv", "cotracker3_depth_vggt_juggle_5.csv")),
     (
         "vggt_3d",
         "VGGT 3D",

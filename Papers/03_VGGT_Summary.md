@@ -126,7 +126,7 @@ As stated in the paper's limitations:
 ### Connection to Step 2: 2D Point Tracking (Q3, Q5, Q6)
 - **Q3 (How VGGT produces 2D tracks):**
   Pass video frames through VGGT backbone to get tracking features $T_i$. Bilinearly sample the query point feature in query frame $t_q$, correlate with target frames, and run the built-in CoTracker2 tracking head to get 2D trajectories and visibility logits.
-- **Performance:** Because CoTracker2 is built into VGGT, VGGT exhibits competitive 2D tracking performance ($AJ \approx 55\text{--}65\%$) on standard 2D benchmarks like TAP-Vid.
+- **Performance (corrected 2026-12-21):** the TAP-Vid numbers of the paper (Sec. 4.6, Tab. 8) are for CoTracker2 with the VGGT backbone, **fine-tuned on Kubric**; that model is not released. The stock VGGT tracking head is much weaker on DAVIS. Our measurements (preliminary, `scripts/evaluate.py`): AJ 0.304 against 0.748 for CoTracker3 on 134 windows of 20 frames, and AJ 0.142 on the full tuning videos with w = 20 (LK: 0.351 on `davis_no_tuning`). An earlier version of this summary wrongly gave AJ ≈ 55–65 % for the stock model.
 
 ### Connection to Step 3: 3D Point Tracking Adaptation (Q7, Q9, Q10)
 - **Q7 (How to adapt VGGT to 3D):**
@@ -137,6 +137,7 @@ As stated in the paper's limitations:
      - Unproject to 3D camera coordinates using VGGT's predicted focal length $f_t$:
        $$\hat{X}_t = \frac{(\hat{u}_t - c_x) \hat{Z}_t}{f_x}, \quad \hat{Y}_t = \frac{(\hat{v}_t - c_y) \hat{Z}_t}{f_y}$$
      - Transform to the common world/anchor frame using predicted extrinsics $(q_t, t_t)$.
+     - *Our finding (2026-12-21, one sequence):* VGGT's predicted focal can be far off. On Panoptic Studio `juggle_5` it predicts $f_x \approx 668$ px against 466 px in the dataset, and assumes the principal point at the image centre. Lifting with it drops the 3D-AJ of GT 2D tracks + VGGT depth from 0.185 to 0.020, because a wrong focal scales $X, Y$ against $Z$, which the global median rescaling cannot undo. TAPVid-3D gives the intrinsics and its own baselines unproject with them (TAPVid-3D paper, Sec. 4), so our 3D rows lift with the dataset intrinsics; VGGT's own intrinsics are an ablation.
   2. **External Depth Adaptation (VGGT 2D + Depth Anything 3):**
      - Use VGGT purely for 2D tracks $\hat{p}_t$.
      - Estimate dense depth using Depth Anything 3.

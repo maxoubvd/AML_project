@@ -63,5 +63,5 @@ class TrajectoryScriptTests(unittest.TestCase):
         self.assertEqual(tracker.device, "cpu")
         self.assertEqual(model.device, "cpu")
         load_model.assert_called_once_with(
-            "facebookresearch/co-tracker", "cotracker3_offline"
+            "facebookresearch/co-tracker", "cotracker3_offline", trust_repo=True
         )
