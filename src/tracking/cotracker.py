@@ -5,13 +5,14 @@ from src.tracking.base import Tracker2D
 class CoTracker3(Tracker2D):
     name = "cotracker3"
 
-    def __init__(self):
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-
-        self.model = torch.hub.load(
-            "facebookresearch/co-tracker",
-            "cotracker3_offline"
-        )
+    def __init__(self, device=None, revision=None):
+        self.device = device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
+        if self.device == "cuda" and not torch.cuda.is_available():
+            raise RuntimeError("CUDA requested but unavailable")
+        repo = "facebookresearch/co-tracker"
+        if revision is not None:
+            repo += f":{revision}"
+        self.model = torch.hub.load(repo, "cotracker3_offline", trust_repo=True)
 
         self.model = self.model.to(self.device).eval()
 

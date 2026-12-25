@@ -60,6 +60,8 @@ Consecutive chunks do not need to overlap, because every window is anchored on t
 
 ### `exp/vggt_non_rigid`: Paul
 
+**Combined draft:** The branch proposes delivering the shared VGGT tracker and Step 1A together, using the [whole-video frame-0 manifest](../configs/windows/davis_full_video_frame0_proposal.json) and a fixed-world vs. independently moving point contrast in place of the older rigidity split. The [Step 1A findings](vggt_step1_findings.md) include the 25-video held-out comparison and three scored examples. The Q6 handoff still requires the team to use the same manifest and query policy for all rows; the old first-visible results are not interchangeable. The checklist below describes the original review and PR split.
+
 **PR 1: shared tracker (§1 to §3 of the review)**
 
 - [ ] §1: merge `origin/main`. For `scripts/evaluate.py`, keep the version from `main`, then re-add only the registry line `"vggt": _vggt` and, if needed, a generic `--windows` argument passed to `load_tapvid`.
