@@ -2,7 +2,7 @@
 
 **Owner:** Alexis (D4RT 2D), Paul (VGGT 2D) · **Base:** `main` · **Merge:** PR into `main`
 
-**Status (2026-12-25):** both trackers are in `main` (#14, #15), and so is the Q5 figure script (#12). The Q6 table and the text are still to do, see [next_steps.md](next_steps.md).
+**Status (2026-12-25):** both trackers are in `main` (#14, #15), and so is the Q5 figure script (#12). The Q6 table is `results/2d/table.csv`, and Q3, Q5 and Q6 are answered in [step2_analysis.md](../results/step2_analysis.md).
 
 ## Goal
 

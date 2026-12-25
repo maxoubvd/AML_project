@@ -4,7 +4,6 @@
 
 | Task | Questions | Who | Notes |
 |---|---|---|---|
-| Write-up of Q3, Q5 and Q6 | Q3, Q5, Q6 | open | table: `results/2d/table.csv` (`python -m scripts.make_2d_table`); figure: `results/2d/q5_dance-twirl.png` |
 | 3D runs on ADT, `vggt_3d` runs, new Q9 figure | Q8–Q10 | Mohammadreza | checklist in PR #16 |
 | Commit `results/2d/tuning/vggt_grid.csv` | Q3 | Paul | cited as the source of the VGGT visibility rule |
 | Commit `scripts/compare_vggt_anchors.py` and `src/tracking/vggt_chained.py`, or mark their results as not reproducible | Q1 | Paul | they produced the 30-video run and the anchor/chaining table |
