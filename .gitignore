@@ -20,6 +20,8 @@ co-tracker/
 # Data & benchmarks (large — download separately)
 data/
 datasets/
+# Keep Python dataset code visible to Git.
+!/src/datasets/
 tapvid/
 tapvid3d/
 *.npz
@@ -46,6 +48,7 @@ runs/
 logs/
 wandb/
 lightning_logs/
+test.py
 
 # Secrets
 .env
@@ -60,3 +63,4 @@ Thumbs.db
 # Claude Code local settings
 .claude/settings.local.json
 CLAUDE.md
+.nvmrc

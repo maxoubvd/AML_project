@@ -268,6 +268,55 @@ The five mandatory non-learned baselines live in `src/models/baselines/` and imp
 
 **Tuning:** hyper-parameters were chosen by grid search on AJ over `configs/subsets/davis_tuning.txt` (camel, cows, horsejump-high, bike-packing, india) with `python -m scripts.tune --tracker <name> --data <davis.pkl>`. **These five sequences must not be part of any evaluation subset.** `configs/subsets/davis_no_tuning.txt` lists the 25 other DAVIS sequences.
 
+**VGGT code and weights (2D adapter):** The adapter first honors an explicit checkout (`VGGTTracker2D(vggt_root=...)` or `VGGT_ROOT`), otherwise imports `vggt` from the model's Python environment, then tries a checkout at `AML_project/vggt/`. Use the checkout root containing `vggt/models/vggt.py`, not the inner package directory. The optional package install is listed in `requirements.txt`. No code or weights are downloaded by the adapter.
+
+Weights are resolved separately: constructor `checkpoint=...`, then `VGGT_CHECKPOINT`, then `<torch.hub.get_dir()>/checkpoints/model.pt` (normally `~/.cache/torch/hub/checkpoints/model.pt`). Weights are loaded only on first inference. With the existing sibling checkout, run this from `AML_project/` before batch or tuning commands:
+
+```bash
+export VGGT_ROOT="$(cd ../vggt && pwd)"    # unnecessary when VGGT is installed
+# export VGGT_CHECKPOINT=/absolute/path/to/model.pt  # only for non-default weights
+```
+
+`--model-python` chooses the worker interpreter; it does not select a checkout. When switching between VGGT implementations, start a fresh model process and use a fresh batch output directory rather than resuming old predictions.
+
+**VGGT inference windows:** The registered tracker and visibility tuner use `window_size=20` total frames per model call. The window-size study did not identify a clear optimum; 20 was chosen as the largest size Paul can run reliably on his GPU, not as an accuracy optimum. For each query-time group, the original query frame and its original coordinates anchor every block; up to 19 consecutive new target frames follow. Target blocks do not overlap and the last is not padded. A suffix that fits is passed unchanged. After a block boundary the model does not see intervening frames from the previous block; this is not full-context tracking. This setting does **not** change the DAVIS evaluation clips, queries, or metrics.
+
+For legacy full-suffix inference, construct `VGGTTracker2D(window_size=None)` or pass `--vggt-window-size full` to `scripts.pilot_2d` / `scripts.batch_2d`. Use an integer ≥2 to override the default (e.g. `--vggt-window-size 8` to exercise multiple blocks on a 20-frame clip). New prediction bundles and batch receipts record `window_size`; old VGGT receipts have no such field and can only be resumed with `full`. Use a new output directory when changing this setting.
+
+**Backward tracking and raw outputs:** DAVIS defaults to forward-only. For official mid-video 3D queries, use `tracker = VGGTTracker2D(bidirectional=True)`. Its `track(video, queries)` returns source-pixel positions and Boolean visibility in chronological order, also for frames before the query. Reverse blocks start at the same original anchor; predictions never seed another block. Use `tracks, vis, conf = tracker.track_raw(video, queries)` instead to get both scores from the same model calls. Untested pre-query scores in forward-only mode are NaN; an isolated known query with no target has unit anchor scores.
+
+**Reproduce or inspect the historical DAVIS window batch** (diagnostic, not the held-out Q6 table). Run from the repository root with the worker environment configured above. `EVAL=data/pilot_eval_env/bin/python` in the examples below. Choose new paths when freezing selections or writing new predictions.
+
+```bash
+# Preview the exact sampling policy; append --freeze-dir data/selections/NEW to freeze.
+"$EVAL" -m scripts.plan_davis_windows --frame-length 20 --overlap 5 --query-points first-visible
+# Single-clip input and GT sanity check; pilot_2d also supplies the isolated worker used by batch_2d.
+"$EVAL" -m scripts.pilot_2d --selection data/selections/my_selection/clip_000.npz --check-only
+# Historical five-job protocol; --dry-run verifies existing files, without new inference.
+"$EVAL" -m scripts.batch_2d --clips data/selections/my_selection --output results/my_batch --vggt-window-size full --vggt-visibility-rule vis --vggt-visibility-threshold 0.5 --cotracker-modes matched standard-offline suffix-all whole-group --dry-run
+# List clip keys / scores, then verify a selected pair against its source frames.
+"$EVAL" -c 'from scripts.review_runs import inventory; print(inventory("results/my_batch")[:2])'
+"$EVAL" -m scripts.pilot_review results/my_batch --clip clip_000-c1bc040453e9694f --mode matched
+# pilot_player.html is the template loaded by pilot_review.player_html in the notebook, not a standalone CLI.
+jupyter notebook notebooks/vggt_exploration/pilot_comparison.ipynb
+```
+
+The historical scores export belongs at `results/2d/vggt_vs_cotracker3_davis_windows.csv`. `results/` is ignored; publish selected deliverables explicitly, not the raw model runs. The local `batch_2d.py` queue uses a POSIX `fcntl` file lock; use Linux/Colab (or the shared evaluator CLI instead of this queue on Windows).
+
+**Shared input protocol for the VGGT Step 1A comparison:** [`configs/windows/davis_full_video_frame0_proposal.json`](configs/windows/davis_full_video_frame0_proposal.json) specifies one full clip per DAVIS video (source frame 0, actual length, stride 1). The query policy uses only annotated points visible at frame 0; later GT visibility is unchanged. For the held-out comparison, pass `--windows configs/windows/davis_full_video_frame0_proposal.json --subset configs/subsets/davis_no_tuning.txt` to `scripts.evaluate --task 2d`. This is the frame-0 protocol for this PR, not the standard first-visible full-DAVIS baseline. All manifest queries were checked against VGGT's crop; the wrapper raises on a query outside the crop rather than discarding it. See [the findings and terminal commands](docs/vggt_step1_findings.md).
+
+**VGGT visibility:** The frozen default is `visibility_rule="vis_times_conf", visibility_threshold=0.1`: `vis * conf > 0.1`. At `w=20` this had the highest mean AJ on the five DAVIS tuning videos (**14.2098%**, versus **14.1991%** for `vis > 0.5`; APD was **21.7234%** for both). The small AJ gain is a selection result, not evidence of a meaningful improvement. Historical runs used `vis > 0.5`; use the explicit overrides above to verify or reproduce them. Do not mix visibility settings in one run directory.
+
+To reproduce tuning, compare `vis > τ` and `vis * conf > τ` at `τ = 0.1, 0.2, …, 0.9` from the project root:
+
+```bash
+data/pilot_eval_env/bin/python -m scripts.tune --tracker vggt \
+  --data data/tapvid_davis/tapvid_davis/tapvid_davis.pkl \
+  --model-python ../vggt/venv/bin/python
+```
+
+Use `--vggt-window-size W` for a different `w`. The model worker stores raw tracks, vis and conf in `results/2d/tuning/vggt_raw_w<W>/` (or `--raw-cache PATH`) with input/output hashes and model provenance. To score that same cache without GPU inference, repeat the command with `--reuse-raw`; optionally pass `--thresholds 0.3 0.5 0.7`. The cache will not be overwritten. `results/2d/tuning/vggt_grid.csv` is ranked by mean per-video AJ. Exact ties prefer `vis`, then the threshold closest to 0.5. The tuner reports the ranking without changing the frozen class defaults.
+
 | Tracker | Hyper-parameters |
 | :--- | :--- |
 | `lk` | window 21 px, 3 pyramid levels, forward-backward threshold 2 px |
