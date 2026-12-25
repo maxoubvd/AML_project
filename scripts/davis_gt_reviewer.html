@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAVIS ground-truth point review</title>
+<style>
+body{font:15px system-ui;color:#17212b;background:#f5f7fa;margin:auto;padding:16px;max-width:1250px}
+h1,h2,p{margin:0 0 10px} h1{font-size:1.55rem} h2{font-size:1.2rem}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,330px);gap:16px}
+section,aside{min-width:0;background:white;border:1px solid #cbd4df;border-radius:8px;padding:12px}
+canvas{display:block;width:100%;height:auto;background:#202834;cursor:crosshair;margin:8px 0}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.controls input[type=range]{flex:1;min-width:90px} label{display:block;margin:8px 0}
+label.inline{display:inline-block;margin:2px 6px 2px 0} output{display:block;min-height:1.3em}
+form label input,form label select,form label textarea{display:block;box-sizing:border-box;width:100%;font:inherit}
+textarea{min-height:70px} small{color:#40556a} button,select,input{font:inherit} button{padding:3px 8px}
+#status{margin-top:8px;font-weight:600} [hidden]{display:none!important}
+@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<h1>DAVIS ground-truth point review</h1>
+<p id="clip"></p>
+<main>
+<section aria-label="Frame viewer">
+  <div class="controls">
+    <button id="prev" aria-label="Previous frame">◀</button><button id="play">Play</button>
+    <button id="next" aria-label="Next frame">▶</button>
+    <input id="frame" type="range" min="0" value="0" aria-label="Clip frame">
+    <strong id="frame-label"></strong>
+  </div>
+  <label class="inline"><input id="overlay" type="checkbox" checked> GT overlay</label>
+  <label class="inline"><input id="solo" type="checkbox"> Selected point only</label>
+  <label class="inline" id="auto-toggle" hidden><input id="auto-colors" type="checkbox" checked> Color by automatic suggestion</label>
+  <canvas id="view" aria-label="RGB frame and visible ground-truth coordinates"></canvas>
+  <p id="legend" hidden><b style="color:#147a4c">Fixed candidate</b> · <b style="color:#b44014">Moving candidate</b> · <b style="color:#625082">Uncertain</b>. Selected point has a blue outline.</p>
+  <p>Click a dot or select an original point ID. Occluded GT points have no marker.</p>
+  <output id="detail" aria-live="off"></output>
+</section>
+<aside>
+  <h2>Label the point</h2>
+  <p><small>Label what the point is attached to, not how far it moves in the image. Select uncertain when the evidence is unclear.</small></p>
+  <p id="auto-clip" hidden></p>
+  <output id="auto-point" hidden></output>
+  <label id="auto-evidence-label" hidden>Automatic evidence pairs <select id="auto-evidence"></select></label>
+  <button id="use-suggestion" hidden>Copy suggestion to draft</button>
+  <label>Camera motion (whole interval)
+    <select id="camera"><option value="uncertain">Uncertain</option><option value="fixed">Fixed</option><option value="moving">Moving</option></select>
+  </label>
+  <label>Original point ID <select id="point"><option value="">Select a point…</option></select></label>
+  <form id="labels" hidden>
+    <label>Object or part <input id="object" placeholder="e.g. roadside-post or car-door" maxlength="120"></label>
+    <label>Point motion
+      <select id="motion" required>
+        <option value="">Choose…</option><option value="fixed">Fixed in the world</option>
+        <option value="moving">Independently moving</option><option value="uncertain">Uncertain</option>
+      </select>
+    </label>
+    <label id="type-label" hidden>Type of independent motion
+      <select id="type">
+        <option value="uncertain">Uncertain</option><option value="rigid">Rigid</option>
+        <option value="articulated">Articulated</option>
+      </select>
+    </label>
+    <label>Evidence / reason <textarea id="reason" required maxlength="500" placeholder="What in the RGB frames supports this label?"></textarea></label>
+    <div class="controls">
+      <button id="mark" type="button">Mark current frame</button>
+      <button id="clear" type="button">Clear frames</button>
+    </div>
+    <output id="evidence"></output>
+    <button type="submit">Save point label</button>
+  </form>
+  <p id="status" role="status"></p>
+  <button id="download" disabled>Download labels CSV</button>
+  <button id="download-auto" hidden>Download suggestions CSV</button>
+  <output id="count"></output>
+</aside>
+</main>
+<script>
+'use strict';
+const d=/*__PAYLOAD__*/;
+const el=id=>document.getElementById(id);
+const canvas=el('view'), ctx=canvas.getContext('2d');
+const [h,w]=d.hw, last=d.frames.length-1;
+canvas.width=w; canvas.height=h; el('frame').max=last;
+el('clip').textContent=`${d.clipId} · ${d.pointIds.length} GT points · ${d.queryMode} queries`;
+const indices=new Map(d.pointIds.map((id,i)=>[String(id),i]));
+const frameIndex=new Map(d.frames.map((id,i)=>[id,i]));
+const automatic=new Map((d.suggestions?.points||[]).map(p=>[String(p.point_id),p]));
+const motionColors={fixed:'#3bff9a',moving:'#ff8a50',uncertain:'#d9b8ff'};
+if(d.suggestions){
+  for(const id of ['auto-clip','auto-toggle','legend','download-auto']) el(id).hidden=false;
+  el('auto-clip').textContent=`Auto camera: ${d.suggestions.camera} · ${d.suggestions.background_pairs.length}/${d.suggestions.attempted_pairs} verified background pairs. Suggestions are not reviewed labels.`;
+}
+const counts=d.pointIds.map((_,i)=>d.xy.reduce((n,row)=>n+(row[i]!==null),0));
+const images=new Map();
+const drafts=new Map();
+let frame=0, timer=null, selected='', evidence=new Set();
+let saved={camera:'uncertain',labels:{}};
+try {
+  const previous=JSON.parse(localStorage.getItem(d.storageKey));
+  if(previous && previous.labels && ['uncertain','fixed','moving'].includes(previous.camera)) {
+    saved=previous;
+    for(const row of Object.values(saved.labels)) if(row.type==='deforming') row.type='uncertain';
+  }
+} catch (_) { el('status').textContent='Local browser storage unavailable. Export CSV before closing.'; }
+el('camera').value=saved.camera;
+for(const id of d.pointIds) el('point').add(new Option(String(id),String(id)));
+function persist(message){
+  try { localStorage.setItem(d.storageKey,JSON.stringify(saved)); el('status').textContent=message; }
+  catch (_) { el('status').textContent=message+' Export CSV before closing; browser storage is unavailable.'; }
+}
+function refreshLabels(){
+  const n=Object.keys(saved.labels).length;
+  el('count').textContent=`${n} / ${d.pointIds.length} point labels saved. Download the CSV to keep a copy.`;
+  el('download').disabled=!n;
+  for(const opt of el('point').options){
+    const row=saved.labels[opt.value];
+    const hint=automatic.get(opt.value);
+    if(opt.value) opt.textContent=row ? `${opt.value} · reviewed: ${row.motion}` :
+      hint ? `${opt.value} · auto: ${hint.candidate}` : opt.value;
+  }
+}
+function redraw(){
+  const t=frame, source=d.frames[t], j=indices.get(selected), row=d.xy[t];
+  el('frame').value=t; el('frame-label').textContent=`DAVIS frame ${source} (${t+1}/${last+1})`;
+  const pos=j===undefined ? null : row[j];
+  el('detail').textContent=j===undefined ? `${row.filter(p=>p!==null).length} visible GT points` :
+    `Point ${selected} · query frame ${d.queryFrames[j]} · visible in ${counts[j]}/${last+1} frames · `+
+    (pos ? `(${pos[0].toFixed(1)}, ${pos[1].toFixed(1)}) source pixels` : 'occluded');
+  el('mark').disabled=!pos || evidence.has(source);
+  el('evidence').textContent=evidence.size ? `Marked source frames: ${[...evidence].sort((a,b)=>a-b).join(', ')}` : 'No evidence frames marked.';
+  if(!images.has(t)){
+    const im=new Image(); im.onload=()=>{if(frame===t) redraw();};
+    im.onerror=()=>{if(frame===t) el('detail').textContent='Unable to load RGB frame.';};
+    images.set(t,im); im.src=d.images[t];
+    if(images.size>24) images.delete(images.keys().next().value);
+  }
+  const im=images.get(t);
+  ctx.clearRect(0,0,w,h);
+  if(!im.complete || !im.naturalWidth) return;
+  ctx.drawImage(im,0,0);
+  if(!el('overlay').checked) return;
+  ctx.font=`bold ${Math.max(14,w/67)}px system-ui`;
+  row.forEach((p,i)=>{
+    if(!p || (el('solo').checked && j!==undefined && i!==j)) return;
+    const [x,y]=p, active=i===j;
+    ctx.beginPath(); ctx.arc(x,y,active?7:4,0,2*Math.PI);
+    const hint=automatic.get(String(d.pointIds[i]));
+    ctx.fillStyle=hint&&el('auto-colors').checked?motionColors[hint.candidate]:active?'#51e9ff':'#fff34f'; ctx.fill();
+    ctx.strokeStyle=active?'#007aff':'#111'; ctx.lineWidth=2; ctx.stroke();
+    ctx.strokeStyle='#111'; ctx.lineWidth=3; ctx.strokeText(d.pointIds[i],x+7,y-5);
+    ctx.fillText(d.pointIds[i],x+7,y-5);
+  });
+}
+function readForm(){
+  return {object:el('object').value.trim(), motion:el('motion').value, type:el('type').value,
+          reason:el('reason').value.trim(), evidence:[...evidence].sort((a,b)=>a-b)};
+}
+function refreshSuggestion(){
+  const hint=automatic.get(selected), pick=el('auto-evidence');
+  for(const id of ['auto-point','use-suggestion']) el(id).hidden=!hint;
+  el('auto-evidence-label').hidden=!hint||!hint.evidence.length;
+  pick.replaceChildren(new Option('Jump to evidence target…',''));
+  if(!hint)return;
+  const error=hint.median_residual_px===null?'no supported residual':`median residual ${hint.median_residual_px} px (256×256 grid)`;
+  el('auto-point').textContent=`Auto: ${hint.candidate} · ${hint.fixed_votes} fixed / ${hint.moving_votes} moving votes of ${hint.supported_pairs} pairs · ${error}`;
+  for(const p of hint.evidence)pick.add(new Option(`${p.a} → ${p.b} · ${p.residual_px} px · ${p.vote}`,String(p.b)));
+}
+function loadPoint(id){
+  if(selected) drafts.set(selected,readForm());
+  selected=id;
+  const label=drafts.get(id)||saved.labels[id]||{};
+  el('point').value=id; el('labels').hidden=!id;
+  el('object').value=label.object||''; el('motion').value=label.motion||'';
+  el('type').value=label.type||'uncertain'; el('reason').value=label.reason||'';
+  evidence=new Set(label.evidence||[]); el('type-label').hidden=label.motion!=='moving';
+  el('status').textContent=''; refreshSuggestion(); redraw();
+}
+function stop(){if(timer!==null) clearInterval(timer); timer=null; el('play').textContent='Play';}
+function seek(t){frame=Math.min(last,Math.max(0,t)); redraw();}
+el('frame').oninput=e=>{stop();seek(Number(e.target.value));};
+el('prev').onclick=()=>{stop();seek(frame-1);}; el('next').onclick=()=>{stop();seek(frame+1);};
+el('play').onclick=()=>{
+  if(timer!==null){stop();return;}
+  if(frame===last) seek(0);
+  el('play').textContent='Pause'; timer=setInterval(()=>{seek(frame+1);if(frame===last)stop();},125);
+};
+el('point').onchange=e=>{stop();loadPoint(e.target.value);};
+el('overlay').onchange=el('solo').onchange=el('auto-colors').onchange=redraw;
+el('auto-evidence').onchange=e=>{if(e.target.value){stop();seek(frameIndex.get(Number(e.target.value)));}};
+el('use-suggestion').onclick=()=>{
+  const a=automatic.get(selected);
+  if(!a)return;
+  el('motion').value=a.candidate; el('type-label').hidden=a.candidate!=='moving';
+  const matching=a.evidence.filter(p=>p.vote===a.candidate);
+  evidence=new Set(matching.flatMap(p=>[p.a,p.b]));
+  el('status').textContent='Suggestion copied, not saved. Verify it and write your reason.';
+  redraw();
+};
+canvas.onclick=e=>{
+  if(!el('overlay').checked) return;
+  const rect=canvas.getBoundingClientRect(); let best=15, found=null;
+  d.xy[frame].forEach((p,i)=>{
+    if(!p || (el('solo').checked && selected && i!==indices.get(selected))) return;
+    const dist=Math.hypot(rect.left+p[0]*rect.width/w-e.clientX,rect.top+p[1]*rect.height/h-e.clientY);
+    if(dist<best){best=dist;found=String(d.pointIds[i]);}
+  });
+  if(found!==null){stop();loadPoint(found);}
+};
+el('camera').onchange=e=>{saved.camera=e.target.value;persist('Camera motion saved.');};
+el('motion').onchange=e=>{el('type-label').hidden=e.target.value!=='moving';};
+el('mark').onclick=()=>{if(d.xy[frame][indices.get(selected)]){evidence.add(d.frames[frame]);redraw();}};
+el('clear').onclick=()=>{evidence.clear();redraw();};
+el('labels').onsubmit=e=>{
+  e.preventDefault();
+  const label=readForm();
+  if(!selected || !label.motion || !label.reason){el('status').textContent='Choose a point and motion, and enter a reason.';return;}
+  if(label.motion!=='uncertain' && (!label.object || label.evidence.length<2)){
+    el('status').textContent='For a clear label, name the object/part and mark at least two visible frames.';return;
+  }
+  if(label.motion!=='moving') label.type='';
+  saved.labels[selected]=label; drafts.set(selected,label);
+  persist(`Saved point ${selected}.`); refreshLabels();
+};
+const csvQuote=x=>'"'+String(x??'').replaceAll('"','""')+'"';
+function buildCSV(){
+  const fields=['sequence','clip_id','start_frame','end_frame','frame_stride','query_mode','point_id',
+                'query_frame','camera_motion','point_motion','motion_type','object_id','evidence_frames','reason'];
+  const lines=[fields.join(',')];
+  for(let i=0;i<d.pointIds.length;i++){
+    const id=d.pointIds[i], a=saved.labels[id]; if(!a)continue;
+    lines.push([d.sequence,d.clipId,d.frames[0],d.frames[last],d.frames[1]-d.frames[0],d.queryMode,id,
+      d.queryFrames[i],saved.camera,a.motion,a.type,a.object,a.evidence.join(';'),a.reason].map(csvQuote).join(','));
+  }
+  return lines.join('\r\n')+'\r\n';
+}
+function downloadCSV(text,suffix){
+  const blob=new Blob([text],{type:'text/csv;charset=utf-8'}), url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=d.clipId.replace(/[^\w.-]/g,'-')+suffix;
+  a.click(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+el('download').onclick=()=>downloadCSV(buildCSV(),'-point-labels.csv');
+el('download-auto').onclick=()=>{
+  const columns='sequence,clip_id,start_frame,end_frame,frame_stride,query_mode,point_id,query_frame,method,camera_candidate,point_candidate,supported_pairs,fixed_votes,moving_votes,median_residual_px,evidence_pairs';
+  const rows=d.suggestions.points.map((p,i)=>[d.sequence,d.clipId,d.frames[0],d.frames[last],d.frames[1]-d.frames[0],d.queryMode,p.point_id,
+    d.queryFrames[i],d.suggestions.method,d.suggestions.camera,p.candidate,p.supported_pairs,p.fixed_votes,p.moving_votes,p.median_residual_px,
+    p.evidence.map(r=>`${r.a}:${r.b}:${r.residual_px}:${r.vote}`).join(';')].map(csvQuote).join(','));
+  downloadCSV([columns,...rows].join('\r\n')+'\r\n','-motion-suggestions.csv');
+};
+refreshLabels(); redraw();
+</script>
+</body>
+</html>
