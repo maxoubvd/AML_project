@@ -4,10 +4,7 @@
 
 | Task | Questions | Who | Notes |
 |---|---|---|---|
-| VGGT row on `davis_no_tuning.txt` (full videos, first-visible queries) | Q6 | Maxime | `python -m scripts.evaluate --task 2d --tracker vggt --subset configs/subsets/davis_no_tuning.txt --resume` |
-| Q6 table (`scripts/make_2d_table.py`, `results/2d/table.csv`) | Q6 | open | every other row is already in `results/2d/*_davis_no_tuning.csv`; use `d4rt_stock` for D4RT |
-| VGGT row in the Q5 figure | Q5 | open | `scripts/make_2d_qualitative.py --trackers ...,vggt` |
-| Write-up of Q3, Q5 and Q6 | Q3, Q5, Q6 | open | |
+| Write-up of Q3, Q5 and Q6 | Q3, Q5, Q6 | open | table: `results/2d/table.csv` (`python -m scripts.make_2d_table`); figure: `results/2d/q5_dance-twirl.png` |
 | 3D runs on ADT, `vggt_3d` runs, new Q9 figure | Q8–Q10 | Mohammadreza | checklist in PR #16 |
 | Commit `results/2d/tuning/vggt_grid.csv` | Q3 | Paul | cited as the source of the VGGT visibility rule |
 | Commit `scripts/compare_vggt_anchors.py` and `src/tracking/vggt_chained.py`, or mark their results as not reproducible | Q1 | Paul | they produced the 30-video run and the anchor/chaining table |
@@ -15,7 +12,7 @@
 
 ## Q6 protocol (proposal, to confirm with the team)
 
-One table, one protocol: **full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning.txt`**. The six baselines and D4RT are already scored this way, and `VGGTTracker2D` covers full videos with windows anchored on the query. With this protocol the baselines do not need a rerun on short windows (the former "PR B").
+One table, one protocol: **full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning.txt`**. All nine rows of `results/2d/table.csv` are scored this way; `VGGTTracker2D` covers full videos with windows anchored on the query. With this protocol the baselines do not need a rerun on short windows (the former "PR B").
 
 Paul's Step 1A scores use another protocol (only points visible in frame 0) for both VGGT and CoTracker3. They answer Q1 and Q2 and must not be mixed with the Q6 table.
 
