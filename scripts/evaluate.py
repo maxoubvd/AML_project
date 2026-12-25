@@ -21,6 +21,9 @@ def _d4rt():
     from src.tracking.d4rt import D4RT
     return D4RT()
 
+def _d4rt_2d():
+    from src.tracking.d4rt import D4RTTracker2D
+    return D4RTTracker2D()
 
 def _cotracker3():
     from src.tracking.cotracker import CoTracker3
@@ -92,6 +95,7 @@ def _d4rt_finetuned(task, run=None):
 TRACKERS = {
     "2d": {
         "static": _static_2d,
+        "d4rt": _d4rt_2d,
         "cotracker3": _cotracker3,
         "vggt": _vggt,
         "lk": _lk,

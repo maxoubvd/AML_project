@@ -26,9 +26,15 @@ results/2d/q5_<sequence>.png  # Q5
 
 ## D4RT (Q3)
 
-- D4RT answers a query `(u, v, t_src, t_tgt, t_cam)` with a 3D point. For 2D tracking, set `t_cam = t_tgt` and project the point into the target frame with the predicted intrinsics. This gives the 2D position, and the visibility comes from the model.
-- Check first what Open-D4RT exposes (a 2D head or 3D only), and say in the report which one is used and why.
-- Run Open-D4RT from its clone in `third_party/Open-d4rt`. Keep the wrapper thin, so the model is only imported when the tracker is used.
+- Open-D4RT exposes a native 2D prediction head (`uv_head`), which returns `uv_2d`.
+- The inference function `_infer_tracks()` exposes these predictions as `tracks_uv_norm`.
+- `D4RTTracker2D` uses this native 2D output directly; it does not project the 3D predictions.
+- Predictions are assumed to use normalized image coordinates and are scaled to the original video's pixel coordinates before returning `(T, N, 2)` tracks; this convention still needs validation with the checkpoint.
+- Visibility is obtained from `tracks_visibility`.
+- The existing `D4RT` 3D tracker remains available through the same shared inference wrapper.
+- Open-D4RT is cloned in `third_party/Open-d4rt`. The wrapper launches inference in a subprocess so Open-D4RT is imported only when the tracker is used.
+- Validate the predicted UV coordinate convention and report the evaluation results once the checkpoint is available.
+- We use the native 2D head instead of projecting the 3D predictions because it directly predicts image-space coordinates, avoiding an additional projection step and dependence on camera intrinsics.
 
 ## CoTracker3
 
