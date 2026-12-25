@@ -39,7 +39,11 @@ def load_memory_efficient(model_class, checkpoint, device):
         model = model_class()
     if not all(parameter.is_meta for parameter in model.parameters()):
         raise RuntimeError("This model did not support empty parameter initialization; refusing a memory-heavy fallback.")
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
+    if Path(checkpoint).suffix == '.safetensors':
+        from safetensors.torch import load_file
+        state = load_file(checkpoint)
+    else:
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     model.load_state_dict(state, strict=True, assign=True)
     del state
     remaining = [name for name, tensor in list(model.named_parameters()) + list(model.named_buffers()) if tensor.is_meta]

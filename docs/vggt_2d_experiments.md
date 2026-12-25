@@ -63,7 +63,7 @@ Use a new output directory and omit `--dry-run` to run a fresh batch. The old pr
 On the five videos in `configs/subsets/davis_tuning.txt` (`camel`, `cows`, `horsejump-high`, `bike-packing`, `india`), use full videos with **first-visible queries** and fixed anchors, `w=20`. Run VGGT once per block, then score both `vis > τ` and `vis × conf > τ` at `τ = 0.1, …, 0.9` using the same coordinates. Select by mean per-video AJ. The winner was **`vis × conf > 0.1`** (14.2098 AJ vs 14.1991 with the historical rule; both 21.7234 APD). This tiny gain is a selection result, not evidence of a meaningful accuracy improvement. The shared VGGT defaults are now **fixed anchor, `w=20`, and `vis × conf > 0.1`**.
 
 ```bash
-# Read the existing ranking without rerunning anything.
+# Read the existing ranking without rerunning anything (this CSV is not in git yet).
 head -n 6 results/2d/tuning/vggt_grid.csv
 
 # Run model workers on the five tuning videos into a NEW cache.

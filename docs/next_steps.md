@@ -1,6 +1,34 @@
-# Next steps (agreed on 2026-12-10)
+# Next steps (updated on 2026-12-25)
 
-This plan was sent to the team on 2026-12-10, and Paul and Mohammadreza agreed to it. It complements [README.md](README.md) (branches and specs) and the code review of `exp/vggt_non_rigid` that was sent to Paul. The section numbers §1 to §5 below refer to that review.
+## What is left
+
+| Task | Questions | Who | Notes |
+|---|---|---|---|
+| VGGT row on `davis_no_tuning.txt` (full videos, first-visible queries) | Q6 | Maxime | `python -m scripts.evaluate --task 2d --tracker vggt --subset configs/subsets/davis_no_tuning.txt --resume` |
+| Q6 table (`scripts/make_2d_table.py`, `results/2d/table.csv`) | Q6 | open | every other row is already in `results/2d/*_davis_no_tuning.csv`; use `d4rt_stock` for D4RT |
+| VGGT row in the Q5 figure | Q5 | open | `scripts/make_2d_qualitative.py --trackers ...,vggt` |
+| Write-up of Q3, Q5 and Q6 | Q3, Q5, Q6 | open | |
+| 3D runs on ADT, `vggt_3d` runs, new Q9 figure | Q8–Q10 | Mohammadreza | checklist in PR #16 |
+| Commit `results/2d/tuning/vggt_grid.csv` | Q3 | Paul | cited as the source of the VGGT visibility rule |
+| Commit `scripts/compare_vggt_anchors.py` and `src/tracking/vggt_chained.py`, or mark their results as not reproducible | Q1 | Paul | they produced the 30-video run and the anchor/chaining table |
+| Report | all | team | |
+
+## Q6 protocol (proposal, to confirm with the team)
+
+One table, one protocol: **full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning.txt`**. The six baselines and D4RT are already scored this way, and `VGGTTracker2D` covers full videos with windows anchored on the query. With this protocol the baselines do not need a rerun on short windows (the former "PR B").
+
+Paul's Step 1A scores use another protocol (only points visible in frame 0) for both VGGT and CoTracker3. They answer Q1 and Q2 and must not be mixed with the Q6 table.
+
+## Open technical points
+
+- `src/tracking/vggt_3d.py` still has its own 2D tracking (8-frame chained windows) instead of `VGGTTracker2D`. The VGGT rows of Q6 and Q10 then do not measure the same tracker. `VGGTTracker2D` rejects queries outside the image, which `juggle_5` has, so it needs a rule for them first.
+- The depth cache (`src/models/depth/cache.py`) is keyed by estimator and sequence only. Delete the cached file after changing the estimator's settings.
+
+---
+
+# Original plan (2026-12-10, kept for reference)
+
+The statuses below are those of the time. This plan was sent to the team on 2026-12-10, and Paul and Mohammadreza agreed to it. It complements [README.md](README.md) (branches and specs) and the code review of `exp/vggt_non_rigid` that was sent to Paul. The section numbers §1 to §5 below refer to that review.
 
 ## Why this plan
 

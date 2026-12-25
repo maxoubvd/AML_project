@@ -1,5 +1,7 @@
 # Step 1 – D4RT on TAPVid-3D (Q1 and Q2)
 
+This file covers D4RT. The VGGT part of Q1 and Q2 is in [`docs/vggt_step1_findings.md`](../docs/vggt_step1_findings.md).
+
 ## Q1: What the evidence supports
 
 **Paper fact:** D4RT decodes each query independently; the query decoder has no query-to-query self-attention. **Hypothesis:** this design may permit temporally jittery predictions. The paper does not claim that independent decoding causes jitter.

@@ -29,7 +29,7 @@ SEQUENCES = {
     "tapvid3d_9142545919543484617_86_000_106_000_2_5AKc-TYQochsSWXpv376cA": 25,
 }
 REPO = Path(__file__).resolve().parents[1]
-CONFIG = REPO / "Open-d4rt/checkpoints/OpenD4RT_32CLIP_9Dataset_NoAUG/model.yaml"
+CONFIG = REPO / "third_party/Open-d4rt/checkpoints/OpenD4RT_32CLIP_9Dataset_NoAUG/model.yaml"
 
 
 def sha256(path):
@@ -182,7 +182,7 @@ def main(argv=None):
             str(path.relative_to(REPO)): sha256(path) for path in (
                 Path(__file__).resolve(), REPO / "scripts/analyze_d4rt_motion.py",
                 REPO / "src/datasets/tapvid3d.py", REPO / "src/tracking/d4rt.py",
-                REPO / "Open-d4rt/infer_track_3d.py",
+                REPO / "third_party/Open-d4rt/infer_track_3d.py",
             )
         },
         "cache_generation_provenance": (
