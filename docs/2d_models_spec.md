@@ -1,6 +1,8 @@
 # Branch `feat/2d-models`: VGGT, D4RT and CoTracker3 in 2D (Q3, Q5, Q6)
 
-**Owner:** TBD (suggested: Alexis) · **Base:** `main` · **Merge:** PR into `main`
+**Owner:** Alexis (D4RT 2D), Paul (VGGT 2D) · **Base:** `main` · **Merge:** PR into `main`
+
+**Status (2026-12-25):** both trackers are in `main` (#14, #15), and so is the Q5 figure script (#12). The Q6 table and the text are still to do, see [next_steps.md](next_steps.md).
 
 ## Goal
 
@@ -29,11 +31,10 @@ results/2d/q5_<sequence>.png  # Q5
 - Open-D4RT exposes a native 2D prediction head (`uv_head`), which returns `uv_2d`.
 - The inference function `_infer_tracks()` exposes these predictions as `tracks_uv_norm`.
 - `D4RTTracker2D` uses this native 2D output directly; it does not project the 3D predictions.
-- Predictions are assumed to use normalized image coordinates and are scaled to the original video's pixel coordinates before returning `(T, N, 2)` tracks; this convention still needs validation with the checkpoint.
+- Predictions are normalized by `(W-1, H-1)` and are scaled to the original video's pixel coordinates before returning `(T, N, 2)` tracks. Checked with the checkpoint: AJ 0.380 on `davis_tuning.txt`, the same as `d4rt_stock`.
 - Visibility is obtained from `tracks_visibility`.
 - The existing `D4RT` 3D tracker remains available through the same shared inference wrapper.
 - Open-D4RT is cloned in `third_party/Open-d4rt`. The wrapper launches inference in a subprocess so Open-D4RT is imported only when the tracker is used.
-- Validate the predicted UV coordinate convention and report the evaluation results once the checkpoint is available.
 - We use the native 2D head instead of projecting the 3D predictions because it directly predicts image-space coordinates, avoiding an additional projection step and dependence on camera intrinsics.
 
 ## CoTracker3

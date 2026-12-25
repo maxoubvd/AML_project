@@ -15,6 +15,8 @@
 
 ## A. VGGT on non-rigid motion
 
+> **Update (2026-12-25):** the branch replaced the rigid / non-rigid video split below by a comparison of fixed and independently moving points, because the released VGGT head was trained on rigid scenes and also fails on rigid moving objects. `davis_nonrigid.txt` and `davis_rigid.txt` were therefore not created. Results: [vggt_step1_findings.md](vggt_step1_findings.md).
+
 **Claim to test (stated by the VGGT authors):** VGGT handles only minor non-rigid motion and fails under substantial non-rigid deformation.
 
 ### Adjustments to `exp/vggt_non_rigid` before its PR
