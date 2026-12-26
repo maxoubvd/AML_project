@@ -1,6 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -123,6 +125,58 @@ class VGGTCheckpointTest(unittest.TestCase):
                         sample_name="juggle_5",
                         geometry_hash=geometry_hash,
                     )
+
+    def test_model_uses_memory_efficient_local_checkpoint_loader(self):
+        class FakeVGGT:
+            pass
+
+        model = SimpleNamespace(
+            camera_head=object(),
+            depth_head=object(),
+            point_head=object(),
+            track_head=object(),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            checkpoint = Path(temporary) / "model.pt"
+            checkpoint.touch()
+            tracker = VGGT3DTracker(
+                device="cpu",
+                checkpoint=checkpoint,
+                vggt_root=Path(temporary),
+            )
+            with patch(
+                "src.tracking.vggt_3d.load_vggt_module",
+                return_value=SimpleNamespace(VGGT=FakeVGGT),
+            ) as load_module:
+                with patch(
+                    "src.tracking.vggt_3d.load_memory_efficient",
+                    return_value=model,
+                ) as load_model:
+                    tracker._load_model()
+
+        load_module.assert_called_once_with(Path(temporary))
+        load_model.assert_called_once_with(
+            FakeVGGT, checkpoint.resolve(), "cpu"
+        )
+        self.assertIs(tracker.model, model)
+        self.assertIsNone(model.camera_head)
+        self.assertIsNone(model.depth_head)
+        self.assertIsNone(model.point_head)
+        self.assertIsNotNone(model.track_head)
+
+    def test_missing_checkpoint_fails_without_loading_model(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            checkpoint = Path(temporary) / "missing.pt"
+            tracker = VGGT3DTracker(
+                device="cpu",
+                checkpoint=checkpoint,
+                vggt_root=Path(temporary),
+            )
+            with patch("src.tracking.vggt_3d.load_vggt_module") as load_module:
+                with self.assertRaisesRegex(FileNotFoundError, "VGGT weights missing"):
+                    tracker._load_model()
+
+        load_module.assert_not_called()
 
 
 if __name__ == "__main__":

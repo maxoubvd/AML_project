@@ -10,6 +10,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.models.vggt_setup import load_vggt_module
+from src.models.vggt_utils import load_memory_efficient
 from src.tracking.base import Tracker3D
 from src.tracking.lifted import _check_intrinsics_source, _dataset_intrinsics
 from src.tracking.lifting import lift_tracks
@@ -40,6 +42,8 @@ class VGGT3DTracker(Tracker3D):
         checkpoint_dir="results/checkpoints/vggt_3d",
         model=None,
         intrinsics_source="dataset",
+        checkpoint=None,
+        vggt_root=None,
     ):
         self.intrinsics_source = _check_intrinsics_source(intrinsics_source)
         if window < 2 or not 1 <= overlap < window:
@@ -61,14 +65,30 @@ class VGGT3DTracker(Tracker3D):
             None if checkpoint_dir is None else Path(checkpoint_dir)
         )
         self.model = model
+        self.checkpoint = checkpoint
+        self.vggt_root = vggt_root
 
     def _load_model(self):
         if self.model is None:
-            from vggt.models.vggt import VGGT
-
-            self.model = VGGT.from_pretrained(
-                "facebook/VGGT-1B"
-            ).to(self.device).eval()
+            checkpoint = self.checkpoint
+            if checkpoint is None:
+                checkpoint = os.getenv("VGGT_CHECKPOINT") or (
+                    Path(torch.hub.get_dir()) / "checkpoints" / "model.pt"
+                )
+            checkpoint = Path(checkpoint).expanduser().resolve()
+            if not checkpoint.is_file():
+                raise FileNotFoundError(
+                    f"VGGT weights missing at {checkpoint}; set "
+                    "VGGT_CHECKPOINT or pass checkpoint=PATH."
+                )
+            model_module = load_vggt_module(
+                self.vggt_root
+                if self.vggt_root is not None
+                else os.getenv("VGGT_ROOT")
+            )
+            self.model = load_memory_efficient(
+                model_module.VGGT, checkpoint, self.device
+            )
             self.model.camera_head = None
             self.model.depth_head = None
             self.model.point_head = None

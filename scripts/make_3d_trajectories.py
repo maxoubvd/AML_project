@@ -18,8 +18,10 @@ DEFAULT_TRACKERS = (
     "dino_cv_3d",
     "lk_dino_depth",
     "cotracker3_depth",
+    "vggt_3d",
+    "d4rt",
 )
-TRACKER_CHOICES = DEFAULT_TRACKERS + ("vggt_3d", "d4rt")
+TRACKER_CHOICES = DEFAULT_TRACKERS
 TRACKER_LABELS = {
     "lk_depth": "LK + VGGT depth",
     "dino_sim_depth": "DINOv3 similarity + depth",
@@ -323,36 +325,80 @@ def _plot_trajectories(
         median_scales[tracker_name] = scale
         print(f"{tracker_name}: official TAPVid-3D median scale x{scale:.6g}")
 
+    gt_world = camera_to_world(sample["gt_tracks"], cam_to_world)
+    gt_paths = {}
+    plot_points = []
+    for point_index in selected:
+        valid = (
+            sample["gt_visible"][:, point_index]
+            & np.isfinite(gt_world[:, point_index]).all(axis=-1)
+        )
+        gt_paths[point_index] = np.where(
+            valid[:, None], gt_world[:, point_index], np.nan
+        )
+        plot_points.append(gt_world[valid, point_index])
+
+    for tracks_world, visible, _ in records.values():
+        for point_index in selected:
+            valid = (
+                visible[:, point_index]
+                & np.isfinite(tracks_world[:, point_index]).all(axis=-1)
+            )
+            if np.any(valid):
+                plot_points.append(tracks_world[valid, point_index])
+
+    visible_points = np.concatenate(plot_points, axis=0)
+    point_min = visible_points.min(axis=0)
+    point_max = visible_points.max(axis=0)
+    center = (point_min + point_max) / 2
+    half_range = float(np.max(point_max - point_min)) / 2
+    half_range = 0.5 if half_range <= 1e-6 else half_range * 1.05
+    axis_limits = [
+        (float(value - half_range), float(value + half_range))
+        for value in center
+    ]
+
+    query_times = sample["queries"][selected, 0].astype(np.intp)
+    query_points = gt_world[query_times, selected]
+    query_valid = (
+        sample["gt_visible"][query_times, selected]
+        & np.isfinite(query_points).all(axis=-1)
+    )
+
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     palette = plt.get_cmap("tab10")
-    figure = plt.figure(figsize=(11, 9))
-    axis = figure.add_subplot(111, projection="3d")
-    gt_world = camera_to_world(sample["gt_tracks"], cam_to_world)
+    columns = 3
+    rows = (len(tracker_names) + columns - 1) // columns
+    figure, axes_grid = plt.subplots(
+        rows,
+        columns,
+        figsize=(6 * columns, 5 * rows),
+        subplot_kw={"projection": "3d"},
+        squeeze=False,
+    )
+    axes = list(axes_grid.flat)
+    for axis in axes[len(tracker_names):]:
+        axis.set_visible(False)
 
-    for selection_index, point_index in enumerate(selected):
-        gt_valid = (
-            sample["gt_visible"][:, point_index]
-            & np.isfinite(gt_world[:, point_index]).all(axis=-1)
-        )
-        gt_path = np.where(
-            gt_valid[:, None], gt_world[:, point_index], np.nan
-        )
-        axis.plot(
-            gt_path[:, 0],
-            gt_path[:, 1],
-            gt_path[:, 2],
-            color="black",
-            linestyle="--",
-            linewidth=2.2,
-            label="Ground truth" if selection_index == 0 else None,
-        )
+    for method_index, tracker_name in enumerate(tracker_names):
+        axis = axes[method_index]
+        tracks_world, visible, scale = records[tracker_name]
+        for selection_index, point_index in enumerate(selected):
+            gt_path = gt_paths[point_index]
+            axis.plot(
+                gt_path[:, 0],
+                gt_path[:, 1],
+                gt_path[:, 2],
+                color="black",
+                linestyle="--",
+                linewidth=2.2,
+                label="Ground truth" if selection_index == 0 else None,
+            )
 
-        for method_index, tracker_name in enumerate(tracker_names):
-            tracks_world, visible, scale = records[tracker_name]
             valid = (
                 visible[:, point_index]
                 & np.isfinite(tracks_world[:, point_index]).all(axis=-1)
@@ -368,23 +414,42 @@ def _plot_trajectories(
                 linewidth=1.35,
                 alpha=0.85,
                 label=(
-                    f"{TRACKER_LABELS[tracker_name]} (x{scale:.3f})"
+                    TRACKER_LABELS[tracker_name]
                     if selection_index == 0
                     else None
                 ),
             )
 
-    axis.set_xlabel("Estimated-reference X (m)")
-    axis.set_ylabel("Estimated-reference Y (m)")
-    axis.set_zlabel("Estimated-reference Z (m)")
-    axis.set_title(
-        f"{sample['name']}: GT vs 3D trackers "
-        f"({len(selected)} shared trajectories)\n"
-        "Official TAPVid-3D global median scaling on predictions; "
-        "VGGT-estimated reference frame 0"
+        if np.any(query_valid):
+            axis.scatter(
+                query_points[query_valid, 0],
+                query_points[query_valid, 1],
+                query_points[query_valid, 2],
+                color="tab:orange",
+                edgecolors="black",
+                marker="o",
+                s=30,
+                label="Official query anchors",
+            )
+
+        axis.set_xlim(*axis_limits[0])
+        axis.set_ylim(*axis_limits[1])
+        axis.set_zlim(*axis_limits[2])
+        axis.set_box_aspect((1, 1, 1))
+        axis.view_init(elev=25, azim=-60)
+        axis.set_xlabel("Reference-frame X (m)")
+        axis.set_ylabel("Reference-frame Y (m)")
+        axis.set_zlabel("Reference-frame Z (m)")
+        axis.set_title(
+            f"{TRACKER_LABELS[tracker_name]}\nmedian scale x{scale:.3f}"
+        )
+        axis.legend(loc="upper left", fontsize="small")
+
+    figure.suptitle(
+        f"{sample['name']}: shared GT trajectories and official query anchors\n"
+        "Official TAPVid-3D global median scaling; cached VGGT frame 0"
     )
-    axis.legend(loc="upper left", bbox_to_anchor=(0, 1))
-    figure.tight_layout()
+    figure.tight_layout(rect=(0, 0, 1, 0.96))
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(figure_path, dpi=180)
     plt.close(figure)
