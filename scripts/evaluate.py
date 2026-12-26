@@ -70,9 +70,64 @@ def _depth_anything_gt2d():
     return GT2DDepthLifting("depth_anything")
 
 
-def _vggt_3d(checkpoint_dir):
+def _vggt_3d(checkpoint_dir, intrinsics_source="dataset"):
     from src.tracking.vggt_3d import VGGT3DTracker
-    return VGGT3DTracker(checkpoint_dir=checkpoint_dir)
+    return VGGT3DTracker(
+        checkpoint_dir=checkpoint_dir, intrinsics_source=intrinsics_source
+    )
+
+
+def _lifted_3d(tracker_name, intrinsics_source="dataset"):
+    from src.models.depth.vggt_depth import VGGTDepth
+    from src.tracking.lifted import Lifted3D
+
+    if tracker_name == "lk_depth":
+        from src.models.baselines.lk import LKTracker
+        tracker = LKTracker()
+    elif tracker_name == "dino_sim_depth":
+        from src.models.baselines.dino_similarity import DinoSimilarityTracker
+        tracker = DinoSimilarityTracker()
+    elif tracker_name == "lk_dino_depth":
+        from src.models.baselines.lk_dino import LKDinoTracker
+        tracker = LKDinoTracker()
+    elif tracker_name == "cotracker3_depth":
+        from src.tracking.cotracker import CoTracker3
+        tracker = CoTracker3()
+    else:
+        raise ValueError(f"Unknown lifted 3D tracker: {tracker_name}")
+
+    return Lifted3D(tracker, VGGTDepth(), intrinsics_source=intrinsics_source)
+
+
+def _lk_depth():
+    return _lifted_3d("lk_depth")
+
+
+def _dino_sim_depth():
+    return _lifted_3d("dino_sim_depth")
+
+
+def _lk_dino_depth():
+    return _lifted_3d("lk_dino_depth")
+
+
+def _cotracker3_depth():
+    return _lifted_3d("cotracker3_depth")
+
+
+# Ablation: lift with VGGT's predicted intrinsics instead of the dataset's
+# (see results/3d/intrinsics_diagnosis.md).
+def _cotracker3_depth_vggt_k():
+    return _lifted_3d("cotracker3_depth", intrinsics_source="estimated")
+
+
+def _vggt_3d_vggt_k(checkpoint_dir):
+    return _vggt_3d(checkpoint_dir, intrinsics_source="estimated")
+
+
+def _dino_cv_3d():
+    from src.tracking.dino_cv_3d import DinoConstantVelocity3DTracker
+    return DinoConstantVelocity3DTracker()
 
 
 def _d4rt_finetuned(task, run=None):
@@ -117,6 +172,14 @@ TRACKERS = {
         "vggt_gt2d": _vggt_gt2d,
         "depth_anything_gt2d": _depth_anything_gt2d,
         "vggt_3d": _vggt_3d,
+        "lk_depth": _lk_depth,
+        "dino_sim_depth": _dino_sim_depth,
+        "dino_cv_3d": _dino_cv_3d,
+        "lk_dino_depth": _lk_dino_depth,
+        "cotracker3_depth": _cotracker3_depth,
+        # Ablations with VGGT's predicted intrinsics
+        "cotracker3_depth_vggt_k": _cotracker3_depth_vggt_k,
+        "vggt_3d_vggt_k": _vggt_3d_vggt_k,
         # Step 4 extension: 3D cost of the 2D fine-tune
         "d4rt_stock": _d4rt_finetuned("3d"),
         "d4rt_lora_r8": _d4rt_finetuned("3d", "lora_r8"),
@@ -201,6 +264,8 @@ def main():
         tracker = None
     elif args.tracker == "vggt_3d":
         tracker = _vggt_3d(args.checkpoint_dir)
+    elif args.tracker == "vggt_3d_vggt_k":
+        tracker = _vggt_3d_vggt_k(args.checkpoint_dir)
     else:
         tracker = TRACKERS[args.task][args.tracker]()
 

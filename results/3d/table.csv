@@ -1,0 +1,28 @@
+tracker,method,sequence,3D-AJ,APD_3D,OA,status,source_csv
+lk_depth,LK + VGGT depth,Apartment_release_clean_seq148_7,0.02727039781860634,0.07673729657920957,0.624995983935743,complete,lk_depth.csv
+lk_depth,LK + VGGT depth,juggle_5,0.12679018960638588,0.20947865810583818,0.9123499638467101,complete,lk_depth_vggt_juggle_5.csv
+lk_depth,LK + VGGT depth,mean,0.07703029371249612,0.1431079773425239,0.7686729738912266,complete,
+dino_sim_depth,DINOv3 similarity + VGGT depth,Apartment_release_clean_seq148_7,0.04984458751375092,0.0962444370640983,0.8052690763052209,complete,dino_sim_depth.csv
+dino_sim_depth,DINOv3 similarity + VGGT depth,juggle_5,0.10435361423937281,0.17239289807067393,0.9209255242227042,complete,dino_sim_depth_vggt_juggle_5.csv
+dino_sim_depth,DINOv3 similarity + VGGT depth,mean,0.07709910087656187,0.1343186675673861,0.8630973002639626,complete,
+dino_cv_3d,DINOv3 + VGGT depth + 3D constant velocity,Apartment_release_clean_seq148_7,0.05028136299710421,0.10369179674526736,0.7663975903614458,complete,dino_cv_3d.csv
+dino_cv_3d,DINOv3 + VGGT depth + 3D constant velocity,juggle_5,0.10462004126758977,0.17109935479819785,0.9156182212581345,complete,dino_cv_3d_vggt_juggle_5.csv
+dino_cv_3d,DINOv3 + VGGT depth + 3D constant velocity,mean,0.07745070213234699,0.1373955757717326,0.8410079058097901,complete,
+lk_dino_depth,LK + DINOv3 + VGGT depth,Apartment_release_clean_seq148_7,0.0621094231534586,0.11074061773497176,0.8111164658634538,complete,lk_dino_depth.csv
+lk_dino_depth,LK + DINOv3 + VGGT depth,juggle_5,0.1299804192873521,0.2130767177909295,0.9218076644974693,complete,lk_dino_depth_vggt_juggle_5.csv
+lk_dino_depth,LK + DINOv3 + VGGT depth,mean,0.09604492122040535,0.1619086677629506,0.8664620651804615,complete,
+cotracker3_depth,CoTracker3 + VGGT depth,Apartment_release_clean_seq148_7,0.12298829787422952,0.19980338757887744,0.9176144578313253,complete,cotracker3_depth.csv
+cotracker3_depth,CoTracker3 + VGGT depth,juggle_5,0.1603054339704582,0.24669628420275974,0.9259002169197397,complete,cotracker3_depth_vggt_juggle_5.csv
+cotracker3_depth,CoTracker3 + VGGT depth,mean,0.1416468659223439,0.2232498358908186,0.9217573373755326,complete,
+vggt_3d,VGGT 3D,Apartment_release_clean_seq148_7,,,,pending,
+vggt_3d,VGGT 3D,juggle_5,,,,pending,
+vggt_3d,VGGT 3D,mean,,,,pending,
+d4rt,D4RT,Apartment_release_clean_seq148_7,,,,pending,
+d4rt,D4RT,juggle_5,0.09737664101002755,0.14931005792687713,0.9413304410701374,complete,d4rt_stock_vggt_juggle_5.csv
+d4rt,D4RT,mean,,,,pending,
+cotracker3_depth_vggt_k,"CoTracker3 + VGGT depth, VGGT intrinsics (ablation)",Apartment_release_clean_seq148_7,0.08013787458075736,0.13212886084357356,0.9176144578313253,complete,cotracker3_depth_vggt_k_tapvid3d_test.csv
+cotracker3_depth_vggt_k,"CoTracker3 + VGGT depth, VGGT intrinsics (ablation)",juggle_5,0.020913743721779374,0.03794288943658655,0.9258712942877801,complete,cotracker3_depth_vggt_k_tapvid3d_test.csv
+cotracker3_depth_vggt_k,"CoTracker3 + VGGT depth, VGGT intrinsics (ablation)",mean,0.05052580915126836,0.08503587514008006,0.9217428760595527,complete,
+vggt_3d_vggt_k,"VGGT 3D, VGGT intrinsics (ablation)",Apartment_release_clean_seq148_7,,,,pending,
+vggt_3d_vggt_k,"VGGT 3D, VGGT intrinsics (ablation)",juggle_5,,,,pending,
+vggt_3d_vggt_k,"VGGT 3D, VGGT intrinsics (ablation)",mean,,,,pending,

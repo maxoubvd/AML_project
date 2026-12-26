@@ -10,12 +10,23 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.models.vggt_setup import load_vggt_module
+from src.models.vggt_utils import load_memory_efficient
 from src.tracking.base import Tracker3D
+from src.tracking.lifted import _check_intrinsics_source, _dataset_intrinsics
 from src.tracking.lifting import lift_tracks
 
 
 class VGGT3DTracker(Tracker3D):
-    """Track official queries with VGGT and lift with cached VGGT geometry."""
+    """Track official queries with VGGT and lift with cached VGGT geometry.
+
+    The 2D tracks and the depth come from VGGT. Lifting uses the dataset
+    intrinsics by default (``intrinsics_source="dataset"``), like the
+    "2D tracker + depth" baselines and the TAPVid-3D baselines;
+    ``"estimated"`` lifts with VGGT's own intrinsics (ablation). The
+    checkpoint hash covers the cached VGGT geometry only, so saved query
+    groups stay valid for both settings.
+    """
 
     name = "vggt_3d"
     needs_sample = True
@@ -30,7 +41,11 @@ class VGGT3DTracker(Tracker3D):
         confidence_threshold=0.5,
         checkpoint_dir="results/checkpoints/vggt_3d",
         model=None,
+        intrinsics_source="dataset",
+        checkpoint=None,
+        vggt_root=None,
     ):
+        self.intrinsics_source = _check_intrinsics_source(intrinsics_source)
         if window < 2 or not 1 <= overlap < window:
             raise ValueError("Require window >= 2 and 1 <= overlap < window")
         if not 0 <= visibility_threshold <= 1:
@@ -50,14 +65,30 @@ class VGGT3DTracker(Tracker3D):
             None if checkpoint_dir is None else Path(checkpoint_dir)
         )
         self.model = model
+        self.checkpoint = checkpoint
+        self.vggt_root = vggt_root
 
     def _load_model(self):
         if self.model is None:
-            from vggt.models.vggt import VGGT
-
-            self.model = VGGT.from_pretrained(
-                "facebook/VGGT-1B"
-            ).to(self.device).eval()
+            checkpoint = self.checkpoint
+            if checkpoint is None:
+                checkpoint = os.getenv("VGGT_CHECKPOINT") or (
+                    Path(torch.hub.get_dir()) / "checkpoints" / "model.pt"
+                )
+            checkpoint = Path(checkpoint).expanduser().resolve()
+            if not checkpoint.is_file():
+                raise FileNotFoundError(
+                    f"VGGT weights missing at {checkpoint}; set "
+                    "VGGT_CHECKPOINT or pass checkpoint=PATH."
+                )
+            model_module = load_vggt_module(
+                self.vggt_root
+                if self.vggt_root is not None
+                else os.getenv("VGGT_ROOT")
+            )
+            self.model = load_memory_efficient(
+                model_module.VGGT, checkpoint, self.device
+            )
             self.model.camera_head = None
             self.model.depth_head = None
             self.model.point_head = None
@@ -121,8 +152,16 @@ class VGGT3DTracker(Tracker3D):
             sample_name=sample["name"],
             geometry_hash=geometry_hash,
         )
+        lift_intrinsics = intrinsics
+        dataset_k = _dataset_intrinsics(
+            self.intrinsics_source, sample.get("intrinsics")
+        )
+        if dataset_k is not None:
+            lift_intrinsics = np.tile(
+                np.asarray(dataset_k, dtype=np.float64).reshape(4), (frame_count, 1)
+            )
         tracks_camera = lift_tracks(
-            tracks_2d, visible_2d, depth, intrinsics
+            tracks_2d, visible_2d, depth, lift_intrinsics
         )
 
         valid = np.isfinite(tracks_camera).all(axis=-1)
