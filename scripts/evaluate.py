@@ -223,6 +223,13 @@ def main():
     else:
         tracker = TRACKERS[args.task][args.tracker]()
 
+    intrinsics_source = None
+    if args.task == "3d":
+        intrinsics_source = (
+            "saved_predictions"
+            if args.predictions_dir
+            else getattr(tracker, "intrinsics_source", "not_applicable")
+        )
     results = []
     seen = set()
 
@@ -256,7 +263,10 @@ def main():
             )
 
         scores = evaluate(sample, tracks, visible)
-        results.append({"name": sample["name"], **scores})
+        result = {"name": sample["name"], **scores}
+        if intrinsics_source is not None:
+            result["intrinsics_source"] = intrinsics_source
+        results.append(result)
         print(sample["name"], scores)
 
     if not results:

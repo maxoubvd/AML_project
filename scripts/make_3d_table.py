@@ -7,45 +7,112 @@ from pathlib import Path
 
 METRICS = ("3D-AJ", "APD_3D", "OA")
 METHODS = (
-    ("lk_depth", "LK + VGGT depth", ("lk_depth_tapvid3d_test.csv",)),
-    ("dino_sim_depth", "DINOv3 similarity + VGGT depth", ("dino_sim_depth_tapvid3d_test.csv",)),
-    ("dino_cv_3d", "DINOv3 + VGGT depth + 3D constant velocity", ("dino_cv_3d_tapvid3d_test.csv",)),
-    ("lk_dino_depth", "LK + DINOv3 + VGGT depth", ("lk_dino_depth_tapvid3d_test.csv",)),
-    ("cotracker3_depth", "CoTracker3 + VGGT depth", ("cotracker3_depth_tapvid3d_test.csv",)),
+    (
+        "lk_depth",
+        "LK + VGGT depth",
+        (
+            "lk_depth_tapvid3d_test.csv",
+            "lk_depth_vggt_juggle_5.csv",
+            "adt_apartment/lk_depth.csv",
+        ),
+        "dataset",
+    ),
+    (
+        "dino_sim_depth",
+        "DINOv3 similarity + VGGT depth",
+        (
+            "dino_sim_depth_tapvid3d_test.csv",
+            "dino_sim_depth_vggt_juggle_5.csv",
+            "adt_apartment/dino_sim_depth.csv",
+        ),
+        "dataset",
+    ),
+    (
+        "dino_cv_3d",
+        "DINOv3 + VGGT depth + 3D constant velocity",
+        (
+            "dino_cv_3d_tapvid3d_test.csv",
+            "dino_cv_3d_vggt_juggle_5.csv",
+            "adt_apartment/dino_cv_3d.csv",
+        ),
+        "dataset",
+    ),
+    (
+        "lk_dino_depth",
+        "LK + DINOv3 + VGGT depth",
+        (
+            "lk_dino_depth_tapvid3d_test.csv",
+            "lk_dino_depth_vggt_juggle_5.csv",
+            "adt_apartment/lk_dino_depth.csv",
+        ),
+        "dataset",
+    ),
+    (
+        "cotracker3_depth",
+        "CoTracker3 + VGGT depth",
+        (
+            "cotracker3_depth_tapvid3d_test.csv",
+            "cotracker3_depth_vggt_juggle_5.csv",
+            "adt_apartment/cotracker3_depth.csv",
+        ),
+        "dataset",
+    ),
     (
         "vggt_3d",
         "VGGT 3D",
         ("vggt_3d_tapvid3d_test.csv",),
+        "dataset",
     ),
-    ("d4rt", "D4RT", ("d4rt_tapvid3d_test.csv",)),
+    ("d4rt", "D4RT", ("d4rt_tapvid3d_test.csv",), "not_applicable"),
     # Ablations: lifting with VGGT's predicted intrinsics (default: dataset intrinsics)
     (
         "cotracker3_depth_vggt_k",
         "CoTracker3 + VGGT depth, VGGT intrinsics (ablation)",
-        ("cotracker3_depth_vggt_k_tapvid3d_test.csv",),
+        (
+            "cotracker3_depth_vggt_k_tapvid3d_test.csv",
+            "cotracker3_depth_vggt_k_vggt_juggle_5.csv",
+            "adt_apartment/cotracker3_depth_vggt_k.csv",
+        ),
+        "estimated",
     ),
     (
         "vggt_3d_vggt_k",
         "VGGT 3D, VGGT intrinsics (ablation)",
         ("vggt_3d_vggt_k_tapvid3d_test.csv",),
+        "estimated",
     ),
 )
 
 
-def _read_scores(path, subset_names):
+def _read_scores(path, subset_names, expected_intrinsics_source):
     with path.open(newline="", encoding="utf-8") as file:
         reader = csv.DictReader(file)
         missing_columns = set(("name", *METRICS)) - set(reader.fieldnames or ())
         if missing_columns:
             raise ValueError(f"{path} is missing columns: {sorted(missing_columns)}")
+        if "intrinsics_source" not in (reader.fieldnames or ()):
+            print(
+                f"Ignoring stale evaluation CSV {path}: missing intrinsics_source "
+                "provenance; rerun evaluation"
+            )
+            return {}
 
         scores = {}
+        seen_sequences = set()
         for row in reader:
             sequence = row["name"]
             if sequence not in subset_names:
                 continue
-            if sequence in scores:
+            if sequence in seen_sequences:
                 raise ValueError(f"{path} contains duplicate sequence {sequence}")
+            seen_sequences.add(sequence)
+            if row["intrinsics_source"] != expected_intrinsics_source:
+                print(
+                    f"Ignoring stale evaluation row in {path} for {sequence}: "
+                    f"expected intrinsics_source={expected_intrinsics_source!r}, "
+                    f"got {row['intrinsics_source']!r}"
+                )
+                continue
             scores[sequence] = {metric: row[metric] for metric in METRICS}
         return scores
 
@@ -56,14 +123,16 @@ def make_table(results_dir, subset_file, output):
         raise ValueError(f"Subset file is empty or contains duplicate names: {subset_file}")
 
     rows = []
-    for tracker, method, candidates in METHODS:
+    for tracker, method, candidates, expected_intrinsics_source in METHODS:
         score_by_sequence = {}
         source_by_sequence = {}
         for filename in candidates:
             path = results_dir / filename
             if not path.is_file():
                 continue
-            for sequence, scores in _read_scores(path, set(subset_names)).items():
+            for sequence, scores in _read_scores(
+                path, set(subset_names), expected_intrinsics_source
+            ).items():
                 if sequence not in score_by_sequence:
                     score_by_sequence[sequence] = scores
                     source_by_sequence[sequence] = path.name

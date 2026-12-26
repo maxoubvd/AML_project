@@ -20,6 +20,7 @@ DEFAULT_TRACKERS = (
     "cotracker3_depth",
 )
 TRACKER_CHOICES = DEFAULT_TRACKERS + ("vggt_3d", "d4rt")
+DATASET_INTRINSICS_TRACKERS = frozenset((*DEFAULT_TRACKERS, "vggt_3d"))
 TRACKER_LABELS = {
     "lk_depth": "LK + VGGT depth",
     "dino_sim_depth": "DINOv3 similarity + depth",
@@ -154,7 +155,7 @@ def _official_median_scale(gt_tracks, gt_visible, pred_tracks, pred_visible):
 def _metadata(
     sequence, tracker_name, sample_fingerprint, geometry_fingerprint
 ):
-    return {
+    metadata = {
         "format_version": 1,
         "sequence": sequence,
         "tracker": tracker_name,
@@ -165,6 +166,9 @@ def _metadata(
         "world_reference": "cached VGGT cam_to_world; frame 0 anchored",
         "cotracker_device": "cpu" if tracker_name == "cotracker3_depth" else None,
     }
+    if tracker_name in DATASET_INTRINSICS_TRACKERS:
+        metadata["lifting_intrinsics_source"] = "dataset"
+    return metadata
 
 
 def _read_reusable_prediction(
