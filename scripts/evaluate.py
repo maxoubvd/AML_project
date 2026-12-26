@@ -21,6 +21,11 @@ def _d4rt():
     from src.tracking.d4rt import D4RT
     return D4RT()
 
+def _vggt_2d():
+    from src.tracking.vggt import VGGTTracker2D
+    return VGGTTracker2D()
+
+
 def _d4rt_2d():
     from src.tracking.d4rt import D4RTTracker2D
     return D4RTTracker2D()
@@ -79,6 +84,7 @@ TRACKERS = {
     "2d": {
         "static": _static_2d,
         "d4rt": _d4rt_2d,
+        "vggt": _vggt_2d,
         "cotracker3": _cotracker3,
         "lk": _lk,
         "dino_sim": _dino_sim,
