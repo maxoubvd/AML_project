@@ -9,7 +9,7 @@
 | Commit `scripts/compare_vggt_anchors.py` and `src/tracking/vggt_chained.py`, or mark their results as not reproducible | Q1 | Paul | they produced the 30-video run and the anchor/chaining table |
 | Report | all | team | |
 
-## Q6 protocol (proposal, to confirm with the team)
+## Q6 protocol (agreed on 2026-12-26)
 
 One table, one protocol: **full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning.txt`**. All nine rows of `results/2d/table.csv` are scored this way; `VGGTTracker2D` covers full videos with windows anchored on the query. With this protocol the baselines do not need a rerun on short windows (the former "PR B").
 

@@ -12,7 +12,7 @@ Three protocols have different purposes:
 |---|---|---|
 | Historical batch | 134 clips covering 30 videos; first-visible query **within each clip** | Exploratory VGGT vs CoTracker3 comparison |
 | Whole-video diagnostic | Full videos; **only points visible in source frame 0**, each queried once | Compare inference policies and inspect per-point behavior |
-| Final Q6 (pending team decision) | The review asks for **first-visible** queries. The [whole-video frame-0 manifest](../configs/windows/davis_full_video_frame0_proposal.json) proposes using the saved diagnostic protocol instead. | Compare VGGT, D4RT, and all 2D baselines on identical inputs |
+| Final Q6 (agreed on 2026-12-26) | Full videos, **first-visible** queries, the 25 videos of `davis_no_tuning.txt`. The [whole-video frame-0 manifest](../configs/windows/davis_full_video_frame0_proposal.json) is used for Step 1A only. | Compare VGGT, D4RT, and all 2D baselines on identical inputs |
 
 **An evaluation clip is not a GPU window.** All methods evaluated from a manifest see the same clip and queries. VGGT’s internal `w` is the maximum total frames per model call, including the reference frame. The adapter returns original-image pixel positions. The unchanged official TAP-Vid scorer evaluates at 256×256: **AJ** combines accurate localization and visibility, **APD** measures localization on GT-visible targets regardless of predicted visibility, and **OA** measures visibility accuracy. Query frames and earlier frames do not count in query-first scoring. CSV values are fractions; tables below are percentages.
 
@@ -171,7 +171,7 @@ See [Step 1A findings and scored Q2 examples](vggt_step1_findings.md) for the ma
 ## 6. What remains for PR 2 / Q6
 
 1. Review candidates from non-tuning videos with predictions hidden; choose clips with adequate fixed and independently moving GT coverage. Track image displacement and visibility coverage separately, and do not treat clustered dots on one object as independent examples.
-2. Confirm the shared protocol with the team. If they accept the proposed full-video frame-0 manifest, use its held-out entries. Otherwise publish a manifest for the actual first-visible evaluation inputs. In either case, check every query against VGGT’s native crop; the wrapper errors on out-of-crop queries, and VGGT must not silently get fewer points than other trackers.
-3. Run the remaining Q6 models on the agreed manifest inputs with the shared evaluator. Report the all-points AJ/APD/OA table separately from the fixed-versus-moving analysis. The saved frame-0 diagnostic already has a matched CoTracker3 comparison and three scored overlays. If the team retains first-visible queries for Q6, do not mix the resulting scores with the frame-0 diagnostic. Confirm whether the older affine-residual requirement is deferred or retained as a secondary analysis.
+2. Done (2026-12-26): the team agreed on full videos with first-visible queries for Q6. The frame-0 manifest stays the Step 1A input.
+3. Done: every Q6 row is scored with the shared evaluator in `results/2d/table.csv`. Do not mix these scores with the frame-0 diagnostic, and report the fixed-versus-moving analysis separately. Still open: confirm whether the older affine-residual requirement is deferred or retained as a secondary analysis.
 
-The manifest above is a proposal, not an approved Q6 protocol. No confirmed cross-dataset motion labels or final Q6 table are claimed in this note. RGB-Stacking is a possible follow-up, not part of these runs.
+The manifest above is not the Q6 protocol: Q6 uses full videos with first-visible queries (agreed on 2026-12-26, see [next_steps.md](next_steps.md)), and its table is `results/2d/table.csv`. No confirmed cross-dataset motion labels are claimed in this note. RGB-Stacking is a possible follow-up, not part of these runs.
