@@ -15,7 +15,7 @@ cotracker3_depth,CoTracker3 + VGGT depth,Apartment_release_clean_seq148_7,0.1229
 cotracker3_depth,CoTracker3 + VGGT depth,juggle_5,0.1603054339704582,0.24669628420275974,0.9259002169197397,complete,cotracker3_depth_vggt_juggle_5.csv
 cotracker3_depth,CoTracker3 + VGGT depth,mean,0.1416468659223439,0.2232498358908186,0.9217573373755326,complete,
 vggt_3d,VGGT 3D,Apartment_release_clean_seq148_7,,,,pending,
-vggt_3d,VGGT 3D,juggle_5,,,,pending,
+vggt_3d,VGGT 3D,juggle_5,0.050464599480294595,0.0933140767020926,0.8948373101952277,complete,vggt_3d_juggle_5.csv
 vggt_3d,VGGT 3D,mean,,,,pending,
 d4rt,D4RT,Apartment_release_clean_seq148_7,,,,pending,
 d4rt,D4RT,juggle_5,0.09737664101002755,0.14931005792687713,0.9413304410701374,complete,d4rt_stock_vggt_juggle_5.csv
