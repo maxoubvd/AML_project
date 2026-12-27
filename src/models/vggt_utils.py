@@ -1,8 +1,11 @@
 """Shared stock VGGT loading and RGB preprocessing (no tracker or CLI dependencies)."""
+import os
 from pathlib import Path
 import tempfile
 
 from PIL import Image
+
+HF_MODEL = 'facebook/VGGT-1B'
 
 
 def configure_device(requested):
@@ -14,6 +17,27 @@ def configure_device(requested):
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable. Choose --device cpu explicitly or use a CUDA-enabled environment.")
     return torch.device("cuda"), torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+
+def find_checkpoint(checkpoint=None):
+    """Weights file: argument, VGGT_CHECKPOINT, torch hub cache, then Hugging Face.
+
+    The Hugging Face file is the one ``src/models/depth/vggt_depth.py`` uses
+    (downloaded once, then cached).
+    """
+    import torch
+
+    checkpoint = checkpoint or os.getenv('VGGT_CHECKPOINT')
+    if checkpoint is None:
+        checkpoint = Path(torch.hub.get_dir()) / 'checkpoints/model.pt'
+        if not checkpoint.is_file():
+            from huggingface_hub import hf_hub_download
+            checkpoint = hf_hub_download(HF_MODEL, 'model.safetensors')
+    # Not resolve(): Hugging Face cache links point to files without a suffix.
+    checkpoint = Path(checkpoint).expanduser().absolute()
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f'VGGT weights missing at {checkpoint}; set VGGT_CHECKPOINT or pass checkpoint=PATH.')
+    return checkpoint
 
 
 def load_memory_efficient(model_class, checkpoint, device):
@@ -39,7 +63,11 @@ def load_memory_efficient(model_class, checkpoint, device):
         model = model_class()
     if not all(parameter.is_meta for parameter in model.parameters()):
         raise RuntimeError("This model did not support empty parameter initialization; refusing a memory-heavy fallback.")
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
+    if Path(checkpoint).suffix == '.safetensors':
+        from safetensors.torch import load_file
+        state = load_file(checkpoint)
+    else:
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     model.load_state_dict(state, strict=True, assign=True)
     del state
     remaining = [name for name, tensor in list(model.named_parameters()) + list(model.named_buffers()) if tensor.is_meta]

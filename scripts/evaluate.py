@@ -325,6 +325,9 @@ def main():
 
         scores = evaluate(sample, tracks, visible)
         row = {'name': name}
+        if getattr(tracker, 'intrinsics_source', None):
+            # make_3d_table.py checks which intrinsics lifted the tracks.
+            row['intrinsics_source'] = tracker.intrinsics_source
         if args.windows is not None:
             row['sequence'] = sequence
         results.append({**row, **scores})

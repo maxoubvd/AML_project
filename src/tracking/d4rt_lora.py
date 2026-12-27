@@ -9,7 +9,8 @@ Inference is Open-D4RT's own ``_infer_tracks`` (``infer_track_3d.py``), the
 function behind the stock ``d4rt`` trackers of ``src/tracking/d4rt.py``. A
 video longer than the 32-frame model clip is covered by one clip per target
 frame (the query frame plus the frames just before the target), and every query
-is decoded once per frame. Queries are normalised by (W - 1, H - 1) and the
+is decoded once per frame. ``d4rt_long_video.py`` runs those clips with partial
+results saved in ``cache/d4rt_tracks``, so an interrupted run resumes. Queries are normalised by (W - 1, H - 1) and the
 video resized to 256x256 exactly as in that wrapper, and inference uses fp16
 autocast as in our gate run.
 
@@ -22,11 +23,13 @@ import numpy as np
 import torch
 
 from src.models.d4rt_finetune import load_finetuned
-from src.models.d4rt_inprocess import REPO_ROOT, attach_open_d4rt, load_d4rt
+from src.models.d4rt_inprocess import REPO_ROOT, WEIGHTS, attach_open_d4rt, load_d4rt
 from src.tracking.base import Tracker2D, Tracker3D
+from src.tracking.d4rt_long_video import infer_long_video
 
 CHECKPOINTS = REPO_ROOT / "checkpoints" / "d4rt_lora"
 QUERY_CHUNK = 512
+TRACK_CACHE = REPO_ROOT / "cache" / "d4rt_tracks"
 
 
 class _D4RTInProcess:
@@ -48,6 +51,11 @@ class _D4RTInProcess:
         import infer_track_3d
         self.impl = infer_track_3d
 
+    def _model_id(self):
+        """Identify the weights by file name, size and date (hashing 5 GB is slow)."""
+        files = [WEIGHTS] + ([self.checkpoint] if self.checkpoint else [])
+        return [(f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in files]
+
     def run(self, video, queries):
         height, width = video.shape[1:3]
         query_src = queries[:, 0].astype(np.int64)
@@ -57,6 +65,11 @@ class _D4RTInProcess:
         query_uv = np.clip(query_uv, 0.0, 1.0)
         video_resized = self.impl._resize_video(video, image_hw=(256, 256))
         with torch.autocast(device_type="cuda", dtype=torch.float16):
+            if len(video) > self.impl._model_clip_frames(self.model):
+                # Hours of computation on a TAPVid-3D sequence: save it as it goes.
+                return infer_long_video(
+                    self.impl, self.model, video_resized, width / height, query_uv, query_src,
+                    QUERY_CHUNK, self._model_id(), TRACK_CACHE)
             return self.impl._infer_tracks(
                 model=self.model,
                 video_model_rgb=video_resized,

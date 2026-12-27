@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.models.vggt_utils import configure_device, load_memory_efficient, preprocess_frames
+from src.models.vggt_utils import configure_device, find_checkpoint, load_memory_efficient, preprocess_frames
 from src.models.vggt_setup import load_vggt_module
 from src.tracking.base import Tracker2D
 from src.tracking.vggt_windows import DEFAULT_WINDOW_SIZE, validate_window_size
@@ -56,11 +56,7 @@ class VGGTTracker2D(Tracker2D):
         from vggt.utils.load_fn import load_and_preprocess_images
 
         self.device, self.amp_dtype = configure_device(device)
-        if checkpoint is None:
-            checkpoint = os.getenv('VGGT_CHECKPOINT') or Path(torch.hub.get_dir()) / 'checkpoints/model.pt'
-        self.checkpoint = Path(checkpoint).expanduser().resolve()
-        if not self.checkpoint.is_file():
-            raise FileNotFoundError(f'VGGT weights missing at {self.checkpoint}; set VGGT_CHECKPOINT or pass checkpoint=PATH.')
+        self.checkpoint = find_checkpoint(checkpoint)
         self._model_class = model_module.VGGT
         self._preprocess = load_and_preprocess_images
         self._model = None

@@ -156,7 +156,7 @@ class VGGTCheckpointTest(unittest.TestCase):
 
         load_module.assert_called_once_with(Path(temporary))
         load_model.assert_called_once_with(
-            FakeVGGT, checkpoint.resolve(), "cpu"
+            FakeVGGT, checkpoint.absolute(), "cpu"
         )
         self.assertIs(tracker.model, model)
         self.assertIsNone(model.camera_head)

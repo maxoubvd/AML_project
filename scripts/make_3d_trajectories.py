@@ -232,6 +232,10 @@ def _create_tracker(tracker_name, cache_dir):
 
     if tracker_name == "vggt_3d":
         tracker = TRACKERS["3d"][tracker_name]("results/checkpoints/vggt_3d")
+    elif tracker_name == "d4rt":
+        # Same weights as "d4rt", which loads the 14 GB checkpoint in RAM, and
+        # the tracker behind the D4RT row of the Q10 table.
+        tracker = TRACKERS["3d"]["d4rt_stock"]()
     else:
         tracker = TRACKERS["3d"][tracker_name]()
     if hasattr(tracker, "cache_dir"):

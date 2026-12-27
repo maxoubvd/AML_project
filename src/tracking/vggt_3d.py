@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 
 from src.models.vggt_setup import load_vggt_module
-from src.models.vggt_utils import load_memory_efficient
+from src.models.vggt_utils import find_checkpoint, load_memory_efficient
 from src.tracking.base import Tracker3D
 from src.tracking.lifted import _check_intrinsics_source, _dataset_intrinsics
 from src.tracking.lifting import lift_tracks
@@ -70,17 +70,7 @@ class VGGT3DTracker(Tracker3D):
 
     def _load_model(self):
         if self.model is None:
-            checkpoint = self.checkpoint
-            if checkpoint is None:
-                checkpoint = os.getenv("VGGT_CHECKPOINT") or (
-                    Path(torch.hub.get_dir()) / "checkpoints" / "model.pt"
-                )
-            checkpoint = Path(checkpoint).expanduser().resolve()
-            if not checkpoint.is_file():
-                raise FileNotFoundError(
-                    f"VGGT weights missing at {checkpoint}; set "
-                    "VGGT_CHECKPOINT or pass checkpoint=PATH."
-                )
+            checkpoint = find_checkpoint(self.checkpoint)
             model_module = load_vggt_module(
                 self.vggt_root
                 if self.vggt_root is not None
