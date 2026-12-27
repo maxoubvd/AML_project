@@ -2,7 +2,7 @@
 
 **Owner:** Alexis (D4RT 2D), Paul (VGGT 2D) · **Base:** `main` · **Merge:** PR into `main`
 
-**Status (2026-12-25):** both trackers are in `main` (#14, #15), and so is the Q5 figure script (#12). The Q6 table is `results/2d/table.csv`, and Q3, Q5 and Q6 are answered in [step2_analysis.md](../results/step2_analysis.md).
+**Status (2026-12-27): finished.** Both trackers are in `main` (#14, #15), and so is the Q5 figure script (#12). The Q6 table is `results/2d/table.csv`, and Q3, Q5 and Q6 are answered in [step2_analysis.md](../results/step2_analysis.md). The protocol is the one of [next_steps.md](next_steps.md#q6-protocol-agreed-on-2026-12-26); the text below has been corrected to match it.
 
 ## Goal
 
@@ -11,7 +11,7 @@ Produce 2D tracks from VGGT and D4RT behind `Tracker2D` (Q3), then build the sha
 ## Deliverables
 
 ```
-src/tracking/vggt.py          # VGGTTracker2D (may come from exp/vggt_non_rigid, see below)
+src/tracking/vggt.py          # VGGTTracker2D (from exp/vggt_non_rigid, #14)
 src/tracking/d4rt.py          # D4RTTracker2D
 src/visualization/overlay.py  # GT vs predictions on frames, one colour per method
 scripts/make_2d_table.py      # merges results/2d/*.csv into the Q6 table
@@ -21,10 +21,10 @@ results/2d/q5_<sequence>.png  # Q5
 
 ## VGGT (Q3)
 
-- Use VGGT's built-in tracking head (`track_head`, CoTracker2-style) with the query points of the query frame. Visibility is `vis * conf` above a threshold. Document both thresholds.
-- VGGT takes the frames as a set of views with frame 0 as the reference. Put the query frame first, or run one pass per query frame and document the choice.
-- **Memory:** VGGT-1B does not fit long DAVIS videos in 8 GB. Process windows of K frames with overlap, chain the windows through the last frame of the previous window, and report K. Use Colab for full-length runs if needed.
-- **Coordinate with Paul:** `exp/vggt_non_rigid` already adds a VGGT `Tracker2D` (Step 1 adjustment 2). Reuse it instead of writing a second one.
+- Use VGGT's built-in tracking head (`track_head`, CoTracker2-style) with the query points of the query frame. A point is visible when `vis * conf > 0.1` (chosen on the five tuning videos).
+- VGGT takes the frames as a set of views with frame 0 as the reference. Points are grouped by query frame, and the query frame is always first.
+- **Memory:** VGGT-1B does not fit long DAVIS videos in 8 GB. Each call therefore holds 20 frames: the original query frame, then a block of 19 frames. The blocks are **anchored on the query frame, not chained**: no prediction is passed from one block to the next. These are GPU windows; the evaluation still covers the full video.
+- The 2D task has only one VGGT tracker, Paul's `VGGTTracker2D`. Extend it instead of writing a second one.
 
 ## D4RT (Q3)
 
@@ -43,8 +43,8 @@ Already implemented (`src/tracking/cotracker.py`, AJ 62.6% on DAVIS). Only regis
 
 ## Q5 and Q6
 
-- **Q5:** one DAVIS sequence from the Step 1 non-rigid subset, the same 3–4 frames, and the 8 methods (6 baselines + VGGT + D4RT), plus GT.
-- **Q6:** rows = methods; columns = AJ, <δ_avg, OA on the Step 1 subset (main table) and on full DAVIS (reference). Every value comes from `scripts/evaluate.py`.
+- **Q5:** one DAVIS sequence outside the tuning set (`dance-twirl`), the same 4 frames, and the 8 methods (6 baselines + VGGT + D4RT), plus GT.
+- **Q6:** rows = methods; columns = AJ, <δ_avg, OA on the 25 full videos of `davis_no_tuning.txt`, with first-visible queries. There is a single table: no separate score on windows or on the Step 1 subset. Every value comes from `scripts/evaluate.py`.
 
 ## Dependencies
 

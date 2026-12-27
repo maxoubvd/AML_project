@@ -1,13 +1,27 @@
-# Next steps (updated on 2026-12-25)
+# Next steps (updated on 2026-12-27)
+
+## Decisions in force
+
+This list is the reference. If another page says something else, this one is right and the other page is out of date.
+
+| Topic | Decision | Agreed on | Details |
+|---|---|---|---|
+| Q6 protocol | Full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning.txt`, for every row. No evaluation on windows for Q6 | 2026-12-26 | [below](#q6-protocol-agreed-on-2026-12-26) |
+| VGGT in 2D | One tracker, `VGGTTracker2D`: 20 frames per call including the query frame, every call anchored on the query frame, visible when `vis × conf > 0.1` | merged on 2026-12-25 (#14) | [step2_analysis.md](../results/step2_analysis.md) |
+| D4RT row of Q6 | `d4rt_stock` (same weights as `d4rt`, less memory) | merged on 2026-12-25 (#18) | [step2_analysis.md](../results/step2_analysis.md) |
+| Intrinsics in 3D | Lift with the **dataset** intrinsics by default. Lifting with VGGT's predicted intrinsics is an ablation row (`*_vggt_k`) | 2026-12-22 | `results/3d/intrinsics_diagnosis.md`, on `feat/3d-tracking` until #16 is merged |
+| Depth source in 3D | VGGT depth for every "2D tracker + depth" row | 2026-12-11 | [depth_lifting_q7.md](../results/depth_lifting_q7.md) |
+| Order of the remaining work | Step 3, then the repo clean-up, then the report | 2026-12-27 | next section |
 
 ## What is left
 
 | Task | Questions | Who | Notes |
 |---|---|---|---|
-| 3D runs on ADT, `vggt_3d` runs, new Q9 figure | Q8–Q10 | Mohammadreza | checklist in PR #16 |
+| D4RT and `vggt_3d` on ADT, `vggt_3d_vggt_k` ablation, Q8–Q10 text | Q7–Q10 | Maxime (runs), Mohammadreza (PR #16) | both models are done on `juggle_5` and the ADT runs are in progress on Maxime's machine; the results will go into PR #16 |
 | Commit `results/2d/tuning/vggt_grid.csv` | Q3 | Paul | cited as the source of the VGGT visibility rule |
 | Commit `scripts/compare_vggt_anchors.py` and `src/tracking/vggt_chained.py`, or mark their results as not reproducible | Q1 | Paul | they produced the 30-video run and the anchor/chaining table |
-| Report | all | team | |
+| **Clean up the repo**, once PR #16 is merged and before the report | all | team | dead code (ask the author before deleting a file), bug check, assignment checked point by point, run from a fresh clone, docs up to date |
+| Report | all | team | after the clean-up |
 
 ## Q6 protocol (agreed on 2026-12-26)
 
@@ -17,7 +31,7 @@ Paul's Step 1A scores use another protocol (only points visible in frame 0) for 
 
 ## Open technical points
 
-- `src/tracking/vggt_3d.py` still has its own 2D tracking (8-frame chained windows) instead of `VGGTTracker2D`. The VGGT rows of Q6 and Q10 then do not measure the same tracker. `VGGTTracker2D` rejects queries outside the image, which `juggle_5` has, so it needs a rule for them first.
+- **Not decided yet:** `src/tracking/vggt_3d.py` still has its own 2D tracking (8-frame chained windows) instead of `VGGTTracker2D`. The VGGT rows of Q6 and Q10 then do not measure the same tracker. Either unify them, which means running VGGT 3D again on both sequences, or state the difference in the report. `VGGTTracker2D` rejects queries outside the image, which `juggle_5` has, so it needs a rule for them first.
 - The depth cache (`src/models/depth/cache.py`) is keyed by estimator and sequence only. Delete the cached file after changing the estimator's settings.
 
 ---

@@ -2,6 +2,11 @@
 
 > **Temporary document.** This guide and its short version (`PROJECT_GUIDE_SUMMARY.md`) are temporary. They only exist to help us understand where the project stands and what we have done so far. They are not a deliverable and will be replaced by the report.
 
+> **Updated on 2026-12-27.** The text below describes the state of 2026-12-16. The passages that contradicted later decisions have been corrected, but the statuses (IN PROGRESS, NOT DONE YET) were not all revised. Since then:
+> - **Step 1 for VGGT, Step 2 and Step 4 are finished and merged** ([vggt_step1_findings.md](vggt_step1_findings.md), [step2_analysis.md](../results/step2_analysis.md), [extension_analysis.md](../results/extension_analysis.md)).
+> - **Step 3** is in PR #16; its last runs are in progress.
+> - The decisions in force and the remaining work are in [next_steps.md](next_steps.md).
+
 *State as of 2026-12-16.*
 
 This guide explains the whole project: the assignment, the models, the benchmarks, the metrics, our strategy, every step with its algorithms, and all the results obtained so far. It is meant as a reference while writing the report and preparing the oral exam.
@@ -463,13 +468,16 @@ Heavy computations are done once and stored on disk:
 - **2026-12-07**: TAPVid-3D scored with the official `queries_xyt`. Merge order: 2D baselines, then official queries, then depth lifting.
 - **2026-12-10**: next-steps plan (`docs/next_steps.md`) with PR order and owners. Quick check: VGGT's AJ is not correlated with non-rigidity but is with motion amplitude (section 7.2).
 - **2026-12-11**: generic `Lifted3D(tracker_2d, depth)` wrapper requested for the 3D baselines, with cached VGGT depth. PR #5 merged (both tracker registries kept). Global PR order fixed. Remote branches cleaned up.
-- **2026-12-14**: team check-in. Alexis takes the task offered, on a branch from `main` with a PR. Paul pushes the window file, checks one clip against CoTracker3, and states whether the final protocol uses windows or full videos. Proposal (not yet confirmed): predicted intrinsics by default for the VGGT rows, true intrinsics as an ablation.
+- **2026-12-14**: team check-in. Alexis takes the task offered, on a branch from `main` with a PR. Paul pushes the window file, checks one clip against CoTracker3, and states whether the final protocol uses windows or full videos. Proposal, **rejected on 2026-12-22**: predicted intrinsics by default for the VGGT rows, true intrinsics as an ablation.
 - **2026-12-16**: while waiting for Paul, Maxime takes Step 4 and Mohammadreza the 3D baselines (neither depends on Paul).
 - **2026-12-16**: extension proposal A (LoRA on the D4RT decoder for 2D), with a **gate**: measure D4RT's 2D score first. Email sent to the TA.
 - **2026-12-16**: gate measured (AJ 0.380 on `davis_tuning`) → proposal A goes ahead. fp16 precision validated.
 - **2026-12-16**: workaround for the D4RT checkpoint memory problem (section 11). CoTracker3 offline on full DAVIS videos does not fit locally: to run on Colab.
 - **2026-12-16**: training data = CoTracker3's Kubric release; sequences 0–300 downloaded in 3 parallel streams.
 - **2026-12-16**: D4RT encoder cache and LoRA done and validated.
+- **2026-12-22**: every 3D row lifts with the **dataset intrinsics**; VGGT's predicted intrinsics become an ablation row. Reason: on Juggle, VGGT's focal length is 43% too long, and this alone brings 3D-AJ from 0.185 down to 0.020 even with perfect 2D tracks.
+- **2026-12-26**: Q6 protocol: full DAVIS videos, first-visible queries, the 25 videos of `davis_no_tuning`. The evaluation on windows is dropped for Q6.
+- **2026-12-27**: the repo is cleaned up after Step 3 and before the report.
 
 ---
 
@@ -591,7 +599,7 @@ Per video, VGGT ranges from AJ ≈ 0.03 (scooter-black, horsejump-high) to 0.88 
 
 #### 8.1.1 VGGT 2D — **IN PROGRESS** (Paul)
 
-`VGGTTracker2D` wrapper around the public tracking head, 20-frame windows anchored on the query (section 7.2). Result on the windows: AJ 0.304. Not yet on `davis_no_tuning` in the shared table. Mohammadreza's older VGGT tracker (chained 8-frame windows, used for 3D) gives a 2D AJ of 0.200 on Juggle (section 9.4).
+`VGGTTracker2D` wrapper around the public tracking head, 20-frame windows anchored on the query (section 7.2). Result on the 134 short windows of Step 1: AJ 0.304. Result on `davis_no_tuning` (full videos, the Q6 protocol): AJ 0.247. Mohammadreza's older VGGT tracker (chained 8-frame windows, used for 3D) gives a 2D AJ of 0.200 on Juggle (section 9.4).
 
 #### 8.1.2 D4RT 2D — **IN PROGRESS** (Alexis for the tracker, Maxime for the measurement)
 
@@ -610,7 +618,7 @@ Per video, VGGT ranges from AJ ≈ 0.03 (scooter-black, horsejump-high) to 0.88 
 
 fp16 vs fp32 on horsejump-high: AJ 0.2983 vs 0.2981 (no meaningful difference); 32 s vs 99 s; peak GPU memory 7.0 GB.
 
-*Reading*: LK reaches 0.465 on the same 5 videos (with an advantage, since it was tuned on them). D4RT is thus **below LK** in AJ but has **the best OA of all our trackers**. Its problem is **position accuracy**, not visibility. These are tuning videos: this number serves the decision, not the final table (D4RT must be evaluated on `davis_no_tuning`).
+*Reading*: LK reaches 0.465 on the same 5 videos (with an advantage, since it was tuned on them). D4RT is thus **below LK** in AJ but has **the best OA of all our trackers**. Its problem is **position accuracy**, not visibility. These are tuning videos: this number serves the decision, not the final table. **On `davis_no_tuning`, D4RT gets AJ 0.309 and OA 0.766: the OA advantage seen here does not hold on the 25 evaluation videos.**
 
 ### 8.2 Q4: the 2D baselines — **DONE** (PR #6 and #9, Maxime)
 
@@ -705,7 +713,7 @@ LK for precision, DINOv3 to detect and fix its failures. At each step:
 | `lk_dino` | sim. threshold {0.6…0.85} × radius {3, 5, 8} | 0.85 / 5 | 0.496 / 0.634 / 0.893 |
 | `dino_cv` | vis. threshold × radius | 0.75 / 6 | 0.355 / 0.460 / 0.866 |
 
-### 8.4 Q6: 2D table — **DONE for the baselines**, VGGT and D4RT rows **IN PROGRESS**
+### 8.4 Q6: 2D table — **DONE**
 
 On `davis_no_tuning` (25 videos, query-first, full videos):
 
@@ -718,15 +726,17 @@ On `davis_no_tuning` (25 videos, query-first, full videos):
 | DINOv3 prototype | 0.309 | 0.449 | 0.767 |
 | DINOv3 + constant velocity | 0.291 | 0.433 | 0.799 |
 | Static (floor) | 0.077 | 0.155 | 0.729 |
-| VGGT | to come (Paul's protocol) | | |
-| D4RT | to come (gate: 0.380 on the tuning set) | | |
+| D4RT | 0.309 | 0.473 | 0.766 |
+| VGGT | 0.247 | 0.356 | 0.607 |
+
+Reference: `results/2d/table.csv`, commented in [step2_analysis.md](../results/step2_analysis.md).
 
 **What it shows:**
 - **CoTracker3 clearly dominates**: it is the only tracker trained specifically for this task, and it combines local correlation, iterative refinement and joint tracking.
 - **LK + DINOv3 is the best non-learned baseline** (+0.06 AJ over LK): the two are complementary (LK precise but drifts; DINOv3 robust but coarse).
 - **LK beats the pure DINOv3 methods** in AJ and APD: sub-pixel precision matters a lot for the 1 and 2 px thresholds. Pure DINOv3 methods are limited by the 16 px grid (about 5 px in the 256×256 image).
 - **The prototype brings nothing** over plain similarity: appearance changes on DAVIS are either too slow to matter or too fast for a cautious update.
-- **Constant velocity has the worst AJ but the best OA among the baselines**: its local search avoids distant false detections (fewer false positives), but loses the point when it changes direction.
+- **Constant velocity has the worst AJ of the hand-made baselines but their best OA**: its local search avoids distant false detections (fewer false positives), but loses the point when it changes direction.
 - The OA of every baseline (0.75–0.80) is close to the floor (0.73): knowing when a point is hidden remains hard without learning.
 
 **Quick test subset** `davis_test` (goat, breakdance): same order, CoTracker3 0.688, LK + DINOv3 0.445, LK 0.410; `gt` = 1.0 everywhere (framework checked).
@@ -776,7 +786,7 @@ $$X = \frac{(u - c_x)\,Z}{f_x}, \qquad Y = \frac{(v - c_y)\,Z}{f_y}, \qquad Z = 
 
 ### 9.4 Q7: adapting VGGT to 3D — **DONE for the upper bound**, end-to-end **IN PROGRESS**
 
-**Method**: VGGT 2D tracks + VGGT depth and intrinsics → `lift_tracks`.
+**Method**: VGGT 2D tracks + VGGT depth + dataset intrinsics → `lift_tracks` (VGGT's predicted intrinsics are an ablation since 2026-12-22).
 
 **Upper bound (true 2D tracks + estimated depth)** on `tapvid3d_test`: the true 3D tracks are projected to 2D with the true intrinsics, lifted with the estimated depth, and the true visibility is kept. The remaining error comes **only from depth**.
 
@@ -811,18 +821,18 @@ $$X = \frac{(u - c_x)\,Z}{f_x}, \qquad Y = \frac{(v - c_y)\,Z}{f_y}, \qquad Z = 
 | End-to-end VGGT (older version) | 0.015 | 0.029 | 0.895 |
 | VGGT upper bound | 0.185 | 0.286 | 0.999 |
 
-The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, because 458 queries have visible frames before their query frame). Apartment: interrupted after 6 groups out of 281 (estimate: about 30 h for both sequences on an RTX 3050). This result must be **replaced** by a version using the final VGGT 2D protocol (Paul's windows).
+The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, because 458 queries have visible frames before their query frame). Apartment: interrupted after 6 groups out of 281 (estimate: about 30 h for both sequences on an RTX 3050). This result used VGGT's predicted intrinsics and is **replaced** in PR #16 by a run with the dataset intrinsics. The 2D tracking is still the chained one: whether to switch to `VGGTTracker2D` is an open point of [next_steps.md](next_steps.md).
 
 ### 9.5 Q8: the 5 3D baselines — **IN PROGRESS** (Mohammadreza, branch `feat/3d-tracking`, no PR yet)
 
 **General method**: a `Lifted3D` wrapper takes any 2D tracker and:
 1. tracks **both ways** (normal video, then reversed video), because TAPVid-3D's official queries are not all at the start of the video;
-2. lifts the tracks with the cached VGGT depth and intrinsics;
+2. lifts the tracks with the cached VGGT depth and the dataset intrinsics;
 3. returns tracks in the per-frame camera frame (the world frame is only used for visualisation).
 
 **DINOv3 + depth + constant velocity** (`dino_cv_3d`): the baseline that really needs the poses. Each query is lifted to 3D in its own frame, then moved to the **world frame** with `cam_to_world`. Constant velocity is kept **in 3D, in the world frame** (a velocity in pixels would mix camera motion and object motion). At each frame, the predicted 3D point is moved into the target camera frame, projected with its intrinsics, and DINOv3 searches only within 6 patches of that projection. Same procedure both ways.
 
-**Results on `tapvid3d_test`** (VGGT depth):
+**Old results on `tapvid3d_test`** (VGGT depth **and VGGT's predicted intrinsics**). They are replaced by the Q10 table of PR #16 and must not be quoted, except as the ablation:
 
 | Tracker | Apartment 3D-AJ | Juggle 3D-AJ | Mean 3D-AJ | Mean APD_3D | Mean OA |
 |---|---:|---:|---:|---:|---:|
@@ -837,7 +847,7 @@ The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, bec
 **Reading:**
 - Same ranking as in 2D: CoTracker3 first, then LK + DINOv3.
 - On Apartment, CoTracker3 + depth reaches 0.080, about half the upper bound (0.154): half of the achievable score is lost by 2D tracking.
-- **Open point**: on Juggle, every tracker is around 0.02 while the upper bound is 0.185. Not diagnosed yet.
+- On Juggle, every tracker is around 0.02 while the upper bound is 0.185. **Cause found on 2026-12-21**: VGGT's predicted focal length. With the dataset intrinsics, CoTracker3 + depth reaches 0.160 on Juggle.
 - Q9 figure: `results/3d/q9_juggle_5.png` on the branch.
 
 ### 9.6 D4RT row on `tapvid3d_test` — **NOT DONE YET**
@@ -1014,13 +1024,14 @@ $$W' = W + \frac{\alpha}{r}\,B\,A, \qquad B \in \mathbb{R}^{d_\text{out}\times r
 ## 12. Open points
 
 - **Open-D4RT / paper gap** on TAPVid-3D (DriveTrack 2.59% vs 25.70%): no bug found, cause unknown.
-- **Juggle in 3D**: all baselines around 0.02 vs an upper bound of 0.185. Not diagnosed.
-- **Final VGGT 2D protocol** (windows or full videos) and merge of Paul's branch, on which the VGGT rows of the 2D and 3D tables depend.
+- (closed on 2026-12-21) **Juggle in 3D**: the low scores came from VGGT's predicted intrinsics.
+- (closed on 2026-12-26) **Final 2D protocol**: full videos, first-visible queries.
+- **Two VGGT 2D trackers**: `VGGTTracker2D` for Q6, chained 8-frame windows inside `vggt_3d` for Q10. Not decided yet.
 - **Q1 for VGGT**: the "non-rigid" hypothesis is weakly supported (non-significant correlation); motion amplitude explains the failures better.
-- **Missing rows**: VGGT and D4RT in the 2D table (Q6) and the 3D table (Q10); Q5 figure; Q9 figure with all methods.
-- **Intrinsics** for the VGGT rows: predicted by default, true as an ablation (proposed, not confirmed).
+- **Missing rows**: VGGT and D4RT in the 3D table (Q10), runs in progress. The 2D table and the Q5 figure are complete.
+- (closed on 2026-12-22) **Intrinsics**: dataset intrinsics by default, predicted intrinsics as an ablation.
 - **TA answer** on the extension.
-- **Step 4**: training, `d4rt_lora` trackers, evaluations, write-up.
+- (closed, #10) **Step 4**: training, evaluations and write-up are done.
 
 ---
 
