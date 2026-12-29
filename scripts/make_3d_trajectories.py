@@ -373,6 +373,7 @@ def _plot_trajectories(
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
 
     palette = plt.get_cmap("tab10")
     columns = 3
@@ -380,7 +381,7 @@ def _plot_trajectories(
     figure, axes_grid = plt.subplots(
         rows,
         columns,
-        figsize=(6 * columns, 5 * rows),
+        figsize=(6 * columns, 6 * rows),
         subplot_kw={"projection": "3d"},
         squeeze=False,
     )
@@ -441,6 +442,8 @@ def _plot_trajectories(
         axis.set_zlim(*axis_limits[2])
         axis.set_box_aspect((1, 1, 1))
         axis.view_init(elev=25, azim=-60)
+        for axis_3d in (axis.xaxis, axis.yaxis, axis.zaxis):
+            axis_3d.set_major_locator(MaxNLocator(5))
         axis.set_xlabel("Reference-frame X (m)")
         axis.set_ylabel("Reference-frame Y (m)")
         axis.set_zlabel("Reference-frame Z (m)")
@@ -453,7 +456,10 @@ def _plot_trajectories(
         f"{sample['name']}: shared GT trajectories and official query anchors\n"
         "Official TAPVid-3D global median scaling; cached VGGT frame 0"
     )
-    figure.tight_layout(rect=(0, 0, 1, 0.96))
+    # tight_layout ignores the labels of 3D axes, so the margins are explicit.
+    figure.subplots_adjust(
+        left=0.02, right=0.96, bottom=0.04, top=0.9, wspace=0.12, hspace=0.22
+    )
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(figure_path, dpi=180)
     plt.close(figure)
