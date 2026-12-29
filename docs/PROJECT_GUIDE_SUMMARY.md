@@ -2,9 +2,9 @@
 
 > **Temporary document.** This summary and the full guide (`PROJECT_GUIDE.md`) are temporary. They only exist to help us understand where the project stands and what we have done so far. They are not a deliverable and will be replaced by the report.
 
-> **Updated on 2026-12-27.** The text below describes the state of 2026-12-16. The passages that contradicted later decisions have been corrected, but the statuses (IN PROGRESS, NOT DONE YET) were not all revised. Since then:
+> **Updated on 2026-12-29.** The text below describes the state of 2026-12-16. The passages that contradicted later decisions have been corrected, but the statuses (IN PROGRESS, NOT DONE YET) were not all revised. Since then:
 > - **Step 1 for VGGT, Step 2 and Step 4 are finished and merged** ([vggt_step1_findings.md](vggt_step1_findings.md), [step2_analysis.md](../results/step2_analysis.md), [extension_analysis.md](../results/extension_analysis.md)).
-> - **Step 3** is in PR #16; its last runs are in progress.
+> - **Step 3 is finished and merged** (#16): see [step3_analysis.md](../results/step3_analysis.md).
 > - The decisions in force and the remaining work are in [next_steps.md](next_steps.md).
 
 *State as of 2026-12-16. Short version of `PROJECT_GUIDE.md`, which follows the same outline and has all the details.*
@@ -224,15 +224,15 @@ VGGT and Depth Anything 3 give depth, intrinsics and poses. Long videos are proc
 ### 9.3 Lifting 2D tracks to 3D — **DONE**
 We read the depth under each point and back-project with the camera model. During an occlusion, the last valid depth is kept. Tested exact: 1.0 everywhere with the true depth.
 
-### 9.4 VGGT in 3D (Q7) — **DONE for the bound, IN PROGRESS for the rest**
+### 9.4 VGGT in 3D (Q7) — **DONE**
 - **Upper bound** (perfect 2D tracks + estimated depth): 3D-AJ 0.169 with VGGT, vs 0.086 with Depth Anything 3. VGGT also has a more stable scale over time. **Decision**: VGGT depth for the 3D baselines.
 - Even with perfect tracking, depth strongly limits the score.
-- End-to-end VGGT 3D is being redone with the dataset intrinsics (PR #16).
+- End-to-end VGGT 3D, with the dataset intrinsics: 0.053 on average.
 
-### 9.5 The 5 3D baselines (Q8) — **IN PROGRESS** (Mohammadreza)
+### 9.5 The 5 3D baselines (Q8) — **DONE** (Mohammadreza)
 Each 2D tracker runs both ways, then its tracks are lifted with VGGT depth and the dataset intrinsics. The constant-velocity variant reasons in 3D in the world frame, hence the need for poses.
 
-Old scores, obtained with VGGT's predicted intrinsics and replaced by the Q10 table of PR #16 (do not quote):
+Old scores, obtained with VGGT's predicted intrinsics and replaced by the Q10 table of section 9.7 (do not quote):
 
 | Tracker | Mean 3D-AJ |
 |---|---:|
@@ -244,10 +244,22 @@ Old scores, obtained with VGGT's predicted intrinsics and replaced by the Q10 ta
 
 Same ranking as in 2D. On juggle_5, everything is around 0.02, far from the 0.185 bound: this comes from VGGT's predicted focal length (found on 2026-12-21). With the dataset intrinsics, CoTracker3 + depth reaches 0.160.
 
-### 9.6 D4RT on this subset — **NOT DONE YET**
+### 9.6 D4RT on this subset — **DONE**
+Native 3D output, without the dataset intrinsics: 0.063 on average. With the dataset intrinsics, like the baselines: 0.103.
 
-### 9.7 Full figure and table (Q9, Q10) — **IN PROGRESS**
-The VGGT and D4RT rows are missing.
+### 9.7 Full figure and table (Q9, Q10) — **DONE**
+
+| Tracker | Mean 3D-AJ |
+|---|---:|
+| CoTracker3 + depth | 0.142 |
+| D4RT, dataset intrinsics | 0.103 |
+| LK + DINOv3 + depth | 0.096 |
+| DINOv3 + depth, with or without constant velocity | 0.077 |
+| LK + depth | 0.077 |
+| D4RT, native 3D (no dataset intrinsics) | 0.063 |
+| VGGT 3D | 0.053 |
+
+Details in [step3_analysis.md](../results/step3_analysis.md).
 
 ---
 
@@ -294,8 +306,7 @@ Half precision where it is safe. Validated for inference; to be used for trainin
 
 ## 12. Open points
 - The Open-D4RT / paper gap in 3D is not explained.
-- VGGT uses two different 2D trackers, one for Q6 and one for Q10. Not decided yet.
-- The VGGT and D4RT rows of the 3D table are in progress.
+- VGGT uses two different 2D trackers, one for Q6 and one for Q10. Proposal: state it in the report.
 - The TA's answer on the extension is pending.
 
 ---

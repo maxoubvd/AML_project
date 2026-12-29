@@ -194,6 +194,7 @@ Available trackers:
 - `vggt`: stock VGGT tracking head (2D, see "VGGT code and weights" below).
 - `d4rt`: stock Open-D4RT, native 2D head or 3D output. It loads the full 14 GB checkpoint in RAM.
 - `d4rt_stock`: the same model from a weights-only file, for machines with 16 GB of RAM. Same 2D scores as `d4rt` on the tuning videos.
+- `d4rt_dataset_k` (3D): D4RT's own 2D output and depth, lifted with the dataset intrinsics like the "+ depth" baselines.
 - `d4rt_heads`, `d4rt_lora_r8`, `d4rt_lora_r16`, `d4rt_lora_r8_long`: Step 4 models. They need the checkpoints of `scripts/train_d4rt_lora.py`, which are not in git.
 - `vggt_gt2d`, `depth_anything_gt2d`, `vggt_3d`: 3D lifting (Step 3).
 

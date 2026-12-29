@@ -2,9 +2,9 @@
 
 > **Temporary document.** This guide and its short version (`PROJECT_GUIDE_SUMMARY.md`) are temporary. They only exist to help us understand where the project stands and what we have done so far. They are not a deliverable and will be replaced by the report.
 
-> **Updated on 2026-12-27.** The text below describes the state of 2026-12-16. The passages that contradicted later decisions have been corrected, but the statuses (IN PROGRESS, NOT DONE YET) were not all revised. Since then:
+> **Updated on 2026-12-29.** The text below describes the state of 2026-12-16. The passages that contradicted later decisions have been corrected, but the statuses (IN PROGRESS, NOT DONE YET) were not all revised. Since then:
 > - **Step 1 for VGGT, Step 2 and Step 4 are finished and merged** ([vggt_step1_findings.md](vggt_step1_findings.md), [step2_analysis.md](../results/step2_analysis.md), [extension_analysis.md](../results/extension_analysis.md)).
-> - **Step 3** is in PR #16; its last runs are in progress.
+> - **Step 3 is finished and merged** (#16): see [step3_analysis.md](../results/step3_analysis.md).
 > - The decisions in force and the remaining work are in [next_steps.md](next_steps.md).
 
 *State as of 2026-12-16.*
@@ -784,7 +784,7 @@ $$X = \frac{(u - c_x)\,Z}{f_x}, \qquad Y = \frac{(v - c_y)\,Z}{f_y}, \qquad Z = 
 
 **Exact test**: true 3D points are projected to 2D, then lifted with the true depth. 3D-AJ, APD_3D and OA all equal 1.0 (`tests/test_lifting.py`). The lifting is mathematically correct.
 
-### 9.4 Q7: adapting VGGT to 3D — **DONE for the upper bound**, end-to-end **IN PROGRESS**
+### 9.4 Q7: adapting VGGT to 3D — **DONE**
 
 **Method**: VGGT 2D tracks + VGGT depth + dataset intrinsics → `lift_tracks` (VGGT's predicted intrinsics are an ablation since 2026-12-22).
 
@@ -821,9 +821,9 @@ $$X = \frac{(u - c_x)\,Z}{f_x}, \qquad Y = \frac{(v - c_y)\,Z}{f_y}, \qquad Z = 
 | End-to-end VGGT (older version) | 0.015 | 0.029 | 0.895 |
 | VGGT upper bound | 0.185 | 0.286 | 0.999 |
 
-The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, because 458 queries have visible frames before their query frame). Apartment: interrupted after 6 groups out of 281 (estimate: about 30 h for both sequences on an RTX 3050). This result used VGGT's predicted intrinsics and is **replaced** in PR #16 by a run with the dataset intrinsics. The 2D tracking is still the chained one: whether to switch to `VGGTTracker2D` is an open point of [next_steps.md](next_steps.md).
+The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, because 458 queries have visible frames before their query frame). Apartment: interrupted after 6 groups out of 281 (estimate: about 30 h for both sequences on an RTX 3050). This result used VGGT's predicted intrinsics and is **replaced** by runs with the dataset intrinsics: 3D-AJ 0.050 on Juggle and 0.056 on Apartment. The 2D tracking is still the chained one: whether to switch to `VGGTTracker2D` is an open point of [next_steps.md](next_steps.md).
 
-### 9.5 Q8: the 5 3D baselines — **IN PROGRESS** (Mohammadreza, branch `feat/3d-tracking`, no PR yet)
+### 9.5 Q8: the 5 3D baselines — **DONE** (Mohammadreza, #16)
 
 **General method**: a `Lifted3D` wrapper takes any 2D tracker and:
 1. tracks **both ways** (normal video, then reversed video), because TAPVid-3D's official queries are not all at the start of the video;
@@ -832,7 +832,7 @@ The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, bec
 
 **DINOv3 + depth + constant velocity** (`dino_cv_3d`): the baseline that really needs the poses. Each query is lifted to 3D in its own frame, then moved to the **world frame** with `cam_to_world`. Constant velocity is kept **in 3D, in the world frame** (a velocity in pixels would mix camera motion and object motion). At each frame, the predicted 3D point is moved into the target camera frame, projected with its intrinsics, and DINOv3 searches only within 6 patches of that projection. Same procedure both ways.
 
-**Old results on `tapvid3d_test`** (VGGT depth **and VGGT's predicted intrinsics**). They are replaced by the Q10 table of PR #16 and must not be quoted, except as the ablation:
+**Old results on `tapvid3d_test`** (VGGT depth **and VGGT's predicted intrinsics**). They are replaced by the Q10 table (section 9.7) and must not be quoted, except as the ablation:
 
 | Tracker | Apartment 3D-AJ | Juggle 3D-AJ | Mean 3D-AJ | Mean APD_3D | Mean OA |
 |---|---:|---:|---:|---:|---:|
@@ -841,22 +841,32 @@ The 2D tracks recovered from this run have a 2D AJ of 0.200 (*strided* mode, bec
 | DINOv3 + depth | 0.036 | 0.018 | 0.027 | 0.053 | 0.863 |
 | DINOv3 + depth + 3D constant velocity | 0.036 | 0.018 | 0.027 | 0.055 | 0.841 |
 | LK + depth | 0.021 | 0.020 | 0.020 | 0.048 | 0.769 |
-| VGGT 3D | pending | | | | |
-| D4RT | pending | | | | |
+| VGGT 3D | 0.040 | 0.015 | 0.027 | 0.069 | 0.766 |
 
 **Reading:**
 - Same ranking as in 2D: CoTracker3 first, then LK + DINOv3.
 - On Apartment, CoTracker3 + depth reaches 0.080, about half the upper bound (0.154): half of the achievable score is lost by 2D tracking.
 - On Juggle, every tracker is around 0.02 while the upper bound is 0.185. **Cause found on 2026-12-21**: VGGT's predicted focal length. With the dataset intrinsics, CoTracker3 + depth reaches 0.160 on Juggle.
-- Q9 figure: `results/3d/q9_juggle_5.png` on the branch.
+- Q9 figure: `results/3d/q9_juggle_5.png`.
 
-### 9.6 D4RT row on `tapvid3d_test` — **NOT DONE YET**
+### 9.6 D4RT row on `tapvid3d_test` — **DONE**
 
-(The Step 1 D4RT numbers are on other sequences.)
+Native 3D output, without the dataset intrinsics: 3D-AJ 0.028 on Apartment and 0.097 on Juggle. With its own 2D output and depth lifted with the dataset intrinsics, like the baselines: 0.043 and 0.162. (The Step 1 D4RT numbers are on other sequences.)
 
-### 9.7 Q9 (shared figure with VGGT and D4RT) and Q10 (full table) — **IN PROGRESS**
+### 9.7 Q9 (shared figure with VGGT and D4RT) and Q10 (full table) — **DONE**
 
-The VGGT 3D and D4RT rows are missing.
+| Tracker | Apartment 3D-AJ | Juggle 3D-AJ | Mean 3D-AJ | Mean APD_3D | Mean OA |
+|---|---:|---:|---:|---:|---:|
+| CoTracker3 + depth | 0.123 | 0.160 | **0.142** | **0.223** | **0.922** |
+| LK + DINOv3 + depth | 0.062 | 0.130 | 0.096 | 0.162 | 0.866 |
+| DINOv3 + depth + 3D constant velocity | 0.050 | 0.105 | 0.077 | 0.137 | 0.841 |
+| DINOv3 + depth | 0.050 | 0.104 | 0.077 | 0.134 | 0.863 |
+| LK + depth | 0.027 | 0.127 | 0.077 | 0.143 | 0.769 |
+| D4RT, dataset intrinsics | 0.043 | 0.162 | 0.103 | 0.161 | 0.918 |
+| D4RT, native 3D (no dataset intrinsics) | 0.028 | 0.097 | 0.063 | 0.102 | 0.918 |
+| VGGT 3D | 0.056 | 0.050 | 0.053 | 0.124 | 0.766 |
+
+The analysis, the Q9 figure and the limits are in [step3_analysis.md](../results/step3_analysis.md).
 
 ---
 
@@ -1026,9 +1036,9 @@ $$W' = W + \frac{\alpha}{r}\,B\,A, \qquad B \in \mathbb{R}^{d_\text{out}\times r
 - **Open-D4RT / paper gap** on TAPVid-3D (DriveTrack 2.59% vs 25.70%): no bug found, cause unknown.
 - (closed on 2026-12-21) **Juggle in 3D**: the low scores came from VGGT's predicted intrinsics.
 - (closed on 2026-12-26) **Final 2D protocol**: full videos, first-visible queries.
-- **Two VGGT 2D trackers**: `VGGTTracker2D` for Q6, chained 8-frame windows inside `vggt_3d` for Q10. Not decided yet.
+- **Two VGGT 2D trackers**: `VGGTTracker2D` for Q6, chained 8-frame windows inside `vggt_3d` for Q10. Proposal: state it in the report.
 - **Q1 for VGGT**: the "non-rigid" hypothesis is weakly supported (non-significant correlation); motion amplitude explains the failures better.
-- **Missing rows**: VGGT and D4RT in the 3D table (Q10), runs in progress. The 2D table and the Q5 figure are complete.
+- (closed on 2026-12-29) **Missing rows**: the 2D and 3D tables and the Q5 and Q9 figures are complete.
 - (closed on 2026-12-22) **Intrinsics**: dataset intrinsics by default, predicted intrinsics as an ablation.
 - **TA answer** on the extension.
 - (closed, #10) **Step 4**: training, evaluations and write-up are done.

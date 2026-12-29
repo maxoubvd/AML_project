@@ -6,7 +6,7 @@ The decisions in force and the remaining work are in [next_steps.md](next_steps.
 
 For the VGGT 2D diagnostics and terminal recipes, see [vggt_2d_experiments.md](vggt_2d_experiments.md).
 
-State on 2026-12-27:
+State on 2026-12-29:
 
 | Branch | Spec | Questions | Owner | State |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ State on 2026-12-27:
 | `feat/2d-models` | [2d_models_spec.md](2d_models_spec.md) | Q3 | Alexis | merged (#15), finished; Q3, Q5 and Q6 written up in [step2_analysis.md](../results/step2_analysis.md) |
 | `feat/qualitative-figures` | [2d_models_spec.md](2d_models_spec.md), Q5 section | Q5 | Maxime | merged (#12); figure complete with the 8 methods |
 | `feat/depth-lifting` | [depth_lifting_spec.md](depth_lifting_spec.md) | Q7 | Mohammadreza | merged (#8) |
-| `feat/3d-tracking` | [3d_tracking_spec.md](3d_tracking_spec.md) | Q8, Q9, Q10 | Mohammadreza | draft PR #16: code ready, last runs in progress |
+| `feat/3d-tracking` | [3d_tracking_spec.md](3d_tracking_spec.md) | Q8, Q9, Q10 | Mohammadreza | merged (#16); Q7 to Q10 written up in [step3_analysis.md](../results/step3_analysis.md) |
 | `feat/extension` | [extension_spec.md](extension_spec.md) | Q11–Q14 | Maxime | merged (#10); answer of the TA pending |
 
 ## Rules for every branch
