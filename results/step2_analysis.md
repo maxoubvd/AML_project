@@ -121,7 +121,7 @@ These explanations fit the results but were not tested separately.
 
 - 25 videos is a small sample, and the intervals only cover the choice of videos.
 - D4RT results are for the community re-implementation, not for the model of the paper.
-- Hyper-parameters were tuned on five videos for the DINOv3 and LK baselines and for VGGT's visibility rule. CoTracker3 and D4RT use their default 0.5 threshold.
+- Hyper-parameters were tuned on five videos for the DINOv3 and LK baselines and for VGGT's visibility rule. CoTracker3 and D4RT keep their default thresholds (0.9 and 0.5).
 - The scores of Step 1A use another protocol (only points visible in frame 0) and must not be compared with this table.
 
 ## Reproduce
