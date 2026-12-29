@@ -1,7 +1,7 @@
 # Branch `feat/extension`: Step 4 extension (Q11–Q14)
 
 **Owner:** Maxime · **Base:** `main` · **Merge:** PR into `main`
-**Status:** proposal. The assignment says the extension "should be discussed in advance with the TA", so nothing below is final until the team and the TA agree.
+**Status:** done and merged (#10); results in `results/extension_analysis.md`. The TA has not answered the proposal yet. The assignment says the extension "should be discussed in advance with the TA", so nothing below is final until the team and the TA agree.
 
 ## Constraints from the assignment
 

@@ -1,8 +1,7 @@
 # AML Project: 2D and 3D Point Tracking using VGGT and D4RT
 
 > **Politecnico di Torino — Advanced Machine Learning (2026–2027)**  
-> **Instructor:** Alessandro Marinai  
-> **Student Workspace:** `/home/maxime/Desktop/PoliTo/S1/Advanced Machine Learning/Project/AML_project`
+> **Instructor:** Alessandro Marinai
 
 ---
 
@@ -21,23 +20,23 @@ Evaluation is performed on two complementary benchmarks:
 
 Each reference paper has a dedicated markdown document detailing its technical formulation, architecture, evaluation metrics, critical flaws, connections to the project questions (Q1–Q14), and oral exam prep:
 
-1. **[01_TAP-Vid_Summary.md](file:///home/maxime/Desktop/PoliTo/S1/Advanced%20Machine%20Learning/Project/AML_project/Papers/01_TAP-Vid_Summary.md)**:
+1. **[01_TAP-Vid_Summary.md](Papers/01_TAP-Vid_Summary.md)**:
    *Tracking Any Point in a Video* (Doersch et al., NeurIPS 2022).
    Covers 2D point tracking formulation, datasets (Kinetics, DAVIS, Kubric), and metrics ($AJ$, $< \delta_{avg}$, $OA$).
 
-2. **[02_TAPVid-3D_Summary.md](file:///home/maxime/Desktop/PoliTo/S1/Advanced%20Machine%20Learning/Project/AML_project/Papers/02_TAPVid-3D_Summary.md)**:
+2. **[02_TAPVid-3D_Summary.md](Papers/02_TAPVid-3D_Summary.md)**:
    *Tracking Any Point in 3D* (Koppula et al., NeurIPS 2024).
    Covers 3D point tracking formulation, datasets (Aria Digital Twin, DriveTrack, Panoptic Studio), depth-adaptive thresholds ($\delta_{3D} = Z \cdot \delta_{2D} / f$), global median rescaling, and 3D metrics ($3D\text{-}AJ$, $APD_{3D}$, $OA$).
 
-3. **[03_VGGT_Summary.md](file:///home/maxime/Desktop/PoliTo/S1/Advanced%20Machine%20Learning/Project/AML_project/Papers/03_VGGT_Summary.md)**:
+3. **[03_VGGT_Summary.md](Papers/03_VGGT_Summary.md)**:
    *Visual Geometry Grounded Transformer* (Wang et al., CVPR 2025).
    Covers Alternating-Attention transformer backbone, camera anchor coordinate frame ($g_1 = (I, 0)$), DPT heads, built-in CoTracker2 tracking head, and the static-scene assumption limitation.
 
-4. **[04_D4RT_Summary.md](file:///home/maxime/Desktop/PoliTo/S1/Advanced%20Machine%20Learning/Project/AML_project/Papers/04_D4RT_Summary.md)**:
+4. **[04_D4RT_Summary.md](Papers/04_D4RT_Summary.md)**:
    *Efficiently Reconstructing Dynamic Scenes One D4RT at a Time* (Zhang et al., CVPR 2026).
    Covers universal pointwise querying $q = (u, v, t_{src}, t_{tgt}, t_{cam})$, unified 4D decoding (tracks, depth, point cloud, camera extrinsics/intrinsics), native dynamic scene tracking, and 2D adaptation.
 
-5. **[PROJECT_SYNTHESIS_AND_QUESTIONS_MAP.md](file:///home/maxime/Desktop/PoliTo/S1/Advanced%20Machine%20Learning/Project/AML_project/Papers/PROJECT_SYNTHESIS_AND_QUESTIONS_MAP.md)**:
+5. **[PROJECT_SYNTHESIS_AND_QUESTIONS_MAP.md](Papers/PROJECT_SYNTHESIS_AND_QUESTIONS_MAP.md)**:
    Cross-paper comparative analysis, architectural comparison matrix, and a direct mapping to **all project questions (Q1 to Q14)** across Steps 1 to 4.
 
 ---
@@ -192,10 +191,17 @@ Available trackers:
 - `static`: Static baseline.
 - `cotracker3`: CoTracker3 offline baseline (2D only).
 - `lk`, `dino_sim`, `dino_proto`, `lk_dino`, `dino_cv`: the mandatory 2D baselines (see below).
+- `vggt`: stock VGGT tracking head (2D, see "VGGT code and weights" below).
+- `d4rt`: stock Open-D4RT, native 2D head or 3D output. It loads the full 14 GB checkpoint in RAM.
+- `d4rt_stock`: the same model from a weights-only file, for machines with 16 GB of RAM. Same 2D scores as `d4rt` on the tuning videos.
+- `d4rt_heads`, `d4rt_lora_r8`, `d4rt_lora_r16`, `d4rt_lora_r8_long`: Step 4 models. They need the checkpoints of `scripts/train_d4rt_lora.py`, which are not in git.
+- `vggt_gt2d`, `depth_anything_gt2d`, `vggt_3d`: 3D lifting (Step 3).
 
 Trackers are registered in the `TRACKERS` dict of `scripts/evaluate.py`; adding one takes one line.
 
 Use `--subset` with a subset text file to evaluate selected sequences. With `--subset`, the CSV is named `<tracker>_<subset>.csv`, so runs on different subsets do not overwrite each other.
+
+`--resume` saves each sequence as soon as it is scored and skips it on the next run. Delete the `.partial.csv` file after changing a tracker's settings.
 
 ### Evaluation Protocol
 
@@ -268,9 +274,9 @@ The five mandatory non-learned baselines live in `src/models/baselines/` and imp
 
 **Tuning:** hyper-parameters were chosen by grid search on AJ over `configs/subsets/davis_tuning.txt` (camel, cows, horsejump-high, bike-packing, india) with `python -m scripts.tune --tracker <name> --data <davis.pkl>`. **These five sequences must not be part of any evaluation subset.** `configs/subsets/davis_no_tuning.txt` lists the 25 other DAVIS sequences.
 
-**VGGT code and weights (2D adapter):** The adapter first honors an explicit checkout (`VGGTTracker2D(vggt_root=...)` or `VGGT_ROOT`), otherwise imports `vggt` from the model's Python environment, then tries a checkout at `AML_project/vggt/`. Use the checkout root containing `vggt/models/vggt.py`, not the inner package directory. The optional package install is listed in `requirements.txt`. No code or weights are downloaded by the adapter.
+**VGGT code and weights (2D adapter):** The adapter first honors an explicit checkout (`VGGTTracker2D(vggt_root=...)` or `VGGT_ROOT`), otherwise imports `vggt` from the model's Python environment, then tries a checkout at `AML_project/vggt/`. Use the checkout root containing `vggt/models/vggt.py`, not the inner package directory. The optional package install is listed in `requirements.txt`. The adapter never downloads code.
 
-Weights are resolved separately: constructor `checkpoint=...`, then `VGGT_CHECKPOINT`, then `<torch.hub.get_dir()>/checkpoints/model.pt` (normally `~/.cache/torch/hub/checkpoints/model.pt`). Weights are loaded only on first inference. With the existing sibling checkout, run this from `AML_project/` before batch or tuning commands:
+Weights are resolved separately: constructor `checkpoint=...`, then `VGGT_CHECKPOINT`, then `<torch.hub.get_dir()>/checkpoints/model.pt` (normally `~/.cache/torch/hub/checkpoints/model.pt`), then `facebook/VGGT-1B` on Hugging Face (downloaded once, the same file as the VGGT depth code). Weights are loaded only on first inference. With the existing sibling checkout, run this from `AML_project/` before batch or tuning commands:
 
 ```bash
 export VGGT_ROOT="$(cd ../vggt && pwd)"    # unnecessary when VGGT is installed

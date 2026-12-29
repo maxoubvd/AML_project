@@ -208,6 +208,7 @@ class D4RT(Tracker3D):
 
     def __init__(self):
         self.runner = _D4RTRunner()
+        self.checkpoint = self.runner.checkpoint  # hashed by scripts/check_d4rt_short_clips.py
         self.last_run_diagnostics = {}
 
     def track(self, video, queries, intrinsics):
