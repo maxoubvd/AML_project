@@ -110,3 +110,35 @@ class D4RTFinetuned3D(Tracker3D):
     def track(self, video, queries, intrinsics):
         pred = self.runner.run(video, queries)
         return pred["tracks_xyz_local"].transpose(1, 0, 2), pred["tracks_visibility"].T
+
+
+def points_from_pixels(tracks_uv, depth, intrinsics):
+    """Camera-frame points (..., 3) seen at pixels ``tracks_uv`` (..., 2) with the given depth (...)."""
+    fx, fy, cx, cy = np.asarray(intrinsics, dtype=np.float64)
+    return np.stack([(tracks_uv[..., 0] - cx) * depth / fx,
+                     (tracks_uv[..., 1] - cy) * depth / fy, depth], axis=-1).astype(np.float32)
+
+
+class D4RTDatasetIntrinsics3D(Tracker3D):
+    """Stock D4RT with the dataset intrinsics, comparable with the "2D tracker + depth" rows.
+
+    D4RT's native 3D points imply a camera of its own, whose focal length
+    differs from the real one. Here both ingredients still come from D4RT, but
+    the camera is the dataset's: the 2D output (``uv_2d``) gives the pixel, the
+    Z of the native 3D output gives the depth, and the pinhole model gives X
+    and Y. The D4RT paper (Table 4) also reports results with ground-truth
+    intrinsics but does not describe how it uses them, so this is our own
+    definition. Visibility is unchanged.
+    """
+
+    intrinsics_source = "dataset"
+
+    def __init__(self):
+        self.runner = _D4RTInProcess()
+
+    def track(self, video, queries, intrinsics):
+        pred = self.runner.run(video, queries)
+        height, width = video.shape[1:3]
+        tracks_uv = pred["tracks_uv_norm"].transpose(1, 0, 2) * [max(width - 1, 1), max(height - 1, 1)]
+        depth = pred["tracks_xyz_local"][..., 2].T
+        return points_from_pixels(tracks_uv, depth, intrinsics), pred["tracks_visibility"].T

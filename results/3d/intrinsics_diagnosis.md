@@ -52,5 +52,5 @@ The ranking now follows the 2D ranking on DAVIS (CoTracker3 first, then LK + DIN
 
 ## To do
 
-- Rerun the five lifted baselines and `vggt_3d` on both test sequences, and regenerate `results/3d/table.csv`. `vggt_3d` can reuse its saved query-group checkpoints, so no VGGT tracking inference is needed, only the lifting.
+- (done on 2026-12-29) The five lifted baselines, `vggt_3d` and D4RT are scored on both test sequences; see `results/3d/table.csv` and [step3_analysis.md](../step3_analysis.md).
 - An earlier local test (2026-12-14, not pushed) reported that GT intrinsics made VGGT lifting *worse* on juggle. Rows A and B say the opposite. That test may have used another depth cache (window 16, overlap 4), so it is worth checking which cache it read.

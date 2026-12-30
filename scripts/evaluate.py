@@ -142,6 +142,11 @@ def _d4rt_finetuned(task, run=None):
     return factory
 
 
+def _d4rt_dataset_k():
+    from src.tracking.d4rt_lora import D4RTDatasetIntrinsics3D
+    return D4RTDatasetIntrinsics3D()
+
+
 # Tracker registry: name -> factory. Imports are lazy so that a tracker's
 # dependencies (torch.hub, DINOv3, VGGT, ...) load only when it is used.
 # To add a tracker, add one line here. A tracker that needs the whole
@@ -180,6 +185,8 @@ TRACKERS = {
         # Ablations with VGGT's predicted intrinsics
         "cotracker3_depth_vggt_k": _cotracker3_depth_vggt_k,
         "vggt_3d_vggt_k": _vggt_3d_vggt_k,
+        # Stock D4RT lifted with the dataset intrinsics, like the "+ depth" rows
+        "d4rt_dataset_k": _d4rt_dataset_k,
         # Step 4 extension: 3D cost of the 2D fine-tune
         "d4rt_stock": _d4rt_finetuned("3d"),
         "d4rt_lora_r8": _d4rt_finetuned("3d", "lora_r8"),

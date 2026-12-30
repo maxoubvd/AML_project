@@ -78,6 +78,12 @@ METHODS = (
             ("adt_apartment/d4rt_stock.csv", None),
         ),
     ),
+    # Same D4RT predictions, with the dataset intrinsics instead of its implicit camera.
+    (
+        "d4rt_dataset_k",
+        "D4RT, dataset intrinsics",
+        (("d4rt_dataset_k_tapvid3d_test.csv", "dataset"),),
+    ),
     # Ablations: lifting with VGGT's predicted intrinsics (default: dataset intrinsics)
     (
         "cotracker3_depth_vggt_k",
